@@ -209,7 +209,8 @@ namespace SoulCollector
 		// Spells added at runtime: keep real spells and powers. Abilities are skipped, mods such as
 		// visual-effect or blood frameworks put theirs on every actor and will do so on the copy too.
 		for (auto* spell : a_target->GetActorRuntimeData().addedSpells) {
-			if (spell && spell->GetSpellType() != RE::MagicSystem::SpellType::kAbility) {
+			if (spell && spell->GetSpellType() != RE::MagicSystem::SpellType::kAbility &&
+				spell->GetCastingType() != RE::MagicSystem::CastingType::kConstantEffect) {
 				PushKey(r.spells, spell);
 			}
 		}
