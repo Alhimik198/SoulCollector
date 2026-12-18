@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "Config.h"
 #include "Recipe.h"
+#include "SoulStore.h"
 
 namespace
 {
@@ -49,14 +50,56 @@ namespace
 			if (cfg.logRecipes) {
 				logger::info("Recipe: {}", recipe->ToJson().dump());
 			}
-			// Stage 2: bind the recipe to the filled gem and keep it in the co-save.
+			SoulCollector::SoulStore::Get().OnSoulTrapped(std::move(*recipe));
 			return Ctl::kContinue;
 		}
 	};
 
+	// Soul gems leaving or entering the player's inventory; "consumed" = removed with no destination.
+	class GemChangeSink : public RE::BSTEventSink<RE::TESContainerChangedEvent>
+	{
+	public:
+		static GemChangeSink* Get()
+		{
+			static GemChangeSink sink;
+			return &sink;
+		}
+
+		RE::BSEventNotifyControl ProcessEvent(const RE::TESContainerChangedEvent* a_event, RE::BSTEventSource<RE::TESContainerChangedEvent>*) override
+		{
+			constexpr RE::FormID kPlayer = 0x14;
+			if (a_event && (a_event->oldContainer == kPlayer || a_event->newContainer == kPlayer)) {
+				auto* obj = RE::TESForm::LookupByID(a_event->baseObj);
+				if (obj && obj->Is(RE::FormType::SoulGem)) {
+					const bool consumed = a_event->oldContainer == kPlayer && a_event->newContainer == 0 && !a_event->reference;
+					SoulCollector::SoulStore::Get().OnPlayerGemsChanged(consumed);
+				}
+			}
+			return RE::BSEventNotifyControl::kContinue;
+		}
+	};
+
+	void OnSave(SKSE::SerializationInterface* a_intfc) { SoulCollector::SoulStore::Get().OnSave(a_intfc); }
+	void OnRevert(SKSE::SerializationInterface*) { SoulCollector::SoulStore::Get().OnRevert(); }
+	void OnLoad(SKSE::SerializationInterface* a_intfc)
+	{
+		std::uint32_t type = 0, version = 0, length = 0;
+		while (a_intfc->GetNextRecordInfo(type, version, length)) {
+			if (type == SoulCollector::SoulStore::kRecordType) {
+				SoulCollector::SoulStore::Get().OnLoad(a_intfc, version, length);
+			}
+		}
+	}
+
 	void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 	{
+		if (a_msg && (a_msg->type == SKSE::MessagingInterface::kPostLoadGame || a_msg->type == SKSE::MessagingInterface::kNewGame)) {
+			SoulCollector::SoulStore::Get().OnGameLoaded();
+		}
 		if (a_msg && a_msg->type == SKSE::MessagingInterface::kDataLoaded) {
+			if (auto* holder = RE::ScriptEventSourceHolder::GetSingleton()) {
+				holder->AddEventSink<RE::TESContainerChangedEvent>(GemChangeSink::Get());
+			}
 			if (auto* src = RE::SoulsTrapped::GetEventSource()) {
 				src->AddEventSink(SoulTrapSink::Get());
 				logger::info("Soul trap listener registered");
@@ -74,5 +117,10 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	SKSE::Init(a_skse);
 	SoulCollector::Config::Get().Load();
 	SKSE::GetMessagingInterface()->RegisterListener(MessageHandler);
+	auto* ser = SKSE::GetSerializationInterface();
+	ser->SetUniqueID('SCOL');
+	ser->SetSaveCallback(OnSave);
+	ser->SetLoadCallback(OnLoad);
+	ser->SetRevertCallback(OnRevert);
 	return true;
 }

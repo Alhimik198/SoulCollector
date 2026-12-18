@@ -148,7 +148,9 @@ namespace SoulCollector
 		r.race = FormKey::Of(race);
 		r.isNPC = race && race->HasKeywordString("ActorTypeNPC");
 		r.scale = a_target->GetScale();
-		r.soulLevel = static_cast<std::uint32_t>(a_target->GetSoulSize());
+		// NPC souls are black: GetSoulSize reports none for them, the game stores them as grand.
+		r.blackSoul = r.isNPC;
+		r.soulLevel = r.isNPC ? static_cast<std::uint32_t>(RE::SOUL_LEVEL::kGrand) : static_cast<std::uint32_t>(a_target->GetSoulSize());
 
 		// Worn armor and clothing straight from the inventory, so generated outfits are kept as rolled.
 		for (const auto& [obj, data] : a_target->GetInventory()) {
@@ -176,8 +178,12 @@ namespace SoulCollector
 				PushKey(r.perks, liveBase->perks[i].perk);
 			}
 		}
+		// Spells added at runtime: keep real spells and powers. Abilities are skipped, mods such as
+		// visual-effect or blood frameworks put theirs on every actor and will do so on the copy too.
 		for (auto* spell : a_target->GetActorRuntimeData().addedSpells) {
-			PushKey(r.spells, spell);
+			if (spell && spell->GetSpellType() != RE::MagicSystem::SpellType::kAbility) {
+				PushKey(r.spells, spell);
+			}
 		}
 
 		// Memory: where and when.
@@ -210,6 +216,7 @@ namespace SoulCollector
 		j["right"] = KeyJson(rightHand);
 		j["left"] = KeyJson(leftHand);
 		j["soul"] = soulLevel;
+		j["black"] = blackSoul;
 		j["trapped"] = std::format("{:08X}", trappedFormID);
 		j["level"] = level;
 		auto vals = nlohmann::json::object();
@@ -239,6 +246,7 @@ namespace SoulCollector
 		r.rightHand = KeyFromJson(a_json.value("right", nlohmann::json()));
 		r.leftHand = KeyFromJson(a_json.value("left", nlohmann::json()));
 		r.soulLevel = a_json.value("soul", 0u);
+		r.blackSoul = a_json.value("black", false);
 		r.level = a_json.value("level", static_cast<std::uint16_t>(1));
 		if (auto it = a_json.find("values"); it != a_json.end() && it->is_object()) {
 			for (const auto& [k, v] : it->items()) {

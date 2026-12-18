@@ -48,6 +48,16 @@ namespace SoulCollector
 		captureNPCs = ReadBool(file, L"General", L"bCaptureNPCs", captureNPCs);
 		captureCreatures = ReadBool(file, L"General", L"bCaptureCreatures", captureCreatures);
 		logRecipes = ReadBool(file, L"General", L"bLogRecipes", logRecipes);
+		{
+			wchar_t buf[256]{};
+			GetPrivateProfileStringW(L"General", L"sGemNameFormat", L"", buf, 256, file.c_str());
+			if (buf[0]) {
+				const int len = WideCharToMultiByte(CP_UTF8, 0, buf, -1, nullptr, 0, nullptr, nullptr);
+				std::string utf8(static_cast<std::size_t>(len > 0 ? len - 1 : 0), '\0');
+				WideCharToMultiByte(CP_UTF8, 0, buf, -1, utf8.data(), len, nullptr, nullptr);
+				gemNameFormat = utf8;
+			}
+		}
 		enableAlly = ReadBool(file, L"Ally", L"bEnableAlly", enableAlly);
 		statMultiplier = ReadFloat(file, L"Ally", L"fStatMultiplier", statMultiplier);
 		maxAllyScale = ReadFloat(file, L"Ally", L"fMaxAllyScale", maxAllyScale);

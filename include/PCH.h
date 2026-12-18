@@ -14,7 +14,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <map>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>

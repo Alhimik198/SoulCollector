@@ -37,6 +37,7 @@ namespace SoulCollector
 
 		// soul
 		std::uint32_t soulLevel{ 0 };  // RE::SOUL_LEVEL
+		bool          blackSoul{ false };  // NPC soul: needs a black gem, counts as grand
 		std::uint32_t trappedFormID{ 0 };
 
 		// stats, used only by the optional ally mode
