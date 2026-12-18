@@ -204,9 +204,9 @@ namespace
 
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
+	SKSE::Init(a_skse, { .log = false });  // our own log; log_directory() needs Init first
 	InitializeLog();
 	logger::info("Soul Collector {} loading (game {})", SC_VERSION_STRING, a_skse->RuntimeVersion().string());
-	SKSE::Init(a_skse, { .log = false });  // keep our own log
 	SoulCollector::Config::Get().Load();
 	SKSE::GetMessagingInterface()->RegisterListener(MessageHandler);
 	PlayerUpdateHook::Install();
