@@ -26,8 +26,17 @@ namespace SoulCollector
 		[[nodiscard]] const SoulRecipe* Find(const std::string& a_gemName) const;
 		[[nodiscard]] std::size_t       Count() const;
 
+		struct GemSnapshot
+		{
+			std::map<std::pair<RE::FormID, int>, int> unnamedSouls;  // (gem base, soul level) -> unnamed ExtraSoul count
+			std::map<RE::FormID, int>                 totals;        // gem base -> total count
+		};
+
 	private:
-		void Bind(SoulRecipe a_recipe);
+		static GemSnapshot TakeSnapshot();
+		void TryBind(std::shared_ptr<SoulRecipe> a_recipe, GemSnapshot a_before, int a_attempt);
+		bool NameGem(RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_list, const SoulRecipe& a_recipe, std::string& a_outName);
+		static void DumpGems();
 		std::string UniqueName(const std::string& a_wanted) const;
 		std::set<std::string> PlayerGemNames() const;
 
