@@ -36,6 +36,9 @@ namespace
 			if (!a_event || !a_event->target || a_event->trapper != RE::PlayerCharacter::GetSingleton()) {
 				return Ctl::kContinue;
 			}
+			if (SoulCollector::Projection::Get().IsProjection(a_event->target)) {
+				return Ctl::kContinue;  // a memory has no soul to take
+			}
 			const auto& cfg = SoulCollector::Config::Get();
 			auto recipe = SoulCollector::SoulRecipe::Capture(a_event->target);
 			if (!recipe) {
@@ -132,6 +135,32 @@ namespace
 		}
 	};
 
+	// Per-frame tick on the main thread: drives the projection timer and notices emptied reusable gems.
+	struct PlayerUpdateHook
+	{
+		static void thunk(RE::PlayerCharacter* a_player, float a_delta)
+		{
+			func(a_player, a_delta);
+			auto* ui = RE::UI::GetSingleton();
+			if (ui && ui->GameIsPaused()) {
+				return;
+			}
+			SoulCollector::Projection::Get().Tick(a_delta);
+			static float sinceSweep = 0.0f;
+			if ((sinceSweep += a_delta) >= 2.0f) {
+				sinceSweep = 0.0f;
+				SoulCollector::SoulStore::Get().SweepEmptied();
+			}
+		}
+		static inline REL::Relocation<decltype(thunk)> func;
+
+		static void Install()
+		{
+			REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_PlayerCharacter[0] };
+			func = vtbl.write_vfunc(0xAD, thunk);
+		}
+	};
+
 	void OnSave(SKSE::SerializationInterface* a_intfc) { SoulCollector::SoulStore::Get().OnSave(a_intfc); }
 	void OnRevert(SKSE::SerializationInterface*)
 	{
@@ -152,6 +181,9 @@ namespace
 	{
 		if (a_msg && (a_msg->type == SKSE::MessagingInterface::kPostLoadGame || a_msg->type == SKSE::MessagingInterface::kNewGame)) {
 			SoulCollector::SoulStore::Get().OnGameLoaded();
+		}
+		if (a_msg && a_msg->type == SKSE::MessagingInterface::kSaveGame) {
+			SoulCollector::Projection::Get().Clear();  // never bake a projection into the save
 		}
 		if (a_msg && a_msg->type == SKSE::MessagingInterface::kDataLoaded) {
 			if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
@@ -174,9 +206,10 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	InitializeLog();
 	logger::info("Soul Collector {} loading (game {})", SC_VERSION_STRING, a_skse->RuntimeVersion().string());
-	SKSE::Init(a_skse);
+	SKSE::Init(a_skse, { .log = false });  // keep our own log
 	SoulCollector::Config::Get().Load();
 	SKSE::GetMessagingInterface()->RegisterListener(MessageHandler);
+	PlayerUpdateHook::Install();
 	auto* ser = SKSE::GetSerializationInterface();
 	ser->SetUniqueID('SCOL');
 	ser->SetSaveCallback(OnSave);

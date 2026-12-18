@@ -66,7 +66,10 @@ namespace SoulCollector
 			GetPrivateProfileStringW(L"Projection", L"sShader", L"", buf, 256, file.c_str());
 			std::wstring w(buf);
 			if (auto bar = w.rfind(L'|'); bar != std::wstring::npos) {
-				projectionShader.plugin = std::string(w.begin(), w.begin() + bar);
+				const std::wstring plugin = w.substr(0, bar);
+				const int len = WideCharToMultiByte(CP_UTF8, 0, plugin.c_str(), static_cast<int>(plugin.size()), nullptr, 0, nullptr, nullptr);
+				projectionShader.plugin.assign(static_cast<std::size_t>(std::max(len, 0)), '\0');
+				WideCharToMultiByte(CP_UTF8, 0, plugin.c_str(), static_cast<int>(plugin.size()), projectionShader.plugin.data(), len, nullptr, nullptr);
 				projectionShader.localID = static_cast<std::uint32_t>(std::wcstoul(w.c_str() + bar + 1, nullptr, 16));
 			}
 		}
@@ -75,5 +78,7 @@ namespace SoulCollector
 		maxAllyScale = ReadFloat(file, L"Ally", L"fMaxAllyScale", maxAllyScale);
 		logger::info("Config: NPCs={} creatures={} logRecipes={} ally={} statMult={} maxAllyScale={}",
 			captureNPCs, captureCreatures, logRecipes, enableAlly, statMultiplier, maxAllyScale);
+		logger::info("Config: projection key={} duration={}s distance={} shader={}|{:06X}", projectionKey, projectionDuration,
+			projectionDistance, projectionShader.plugin, projectionShader.localID);
 	}
 }

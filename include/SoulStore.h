@@ -11,7 +11,7 @@ namespace SoulCollector
 	{
 	public:
 		static constexpr std::uint32_t kRecordType = 'RCPS';
-		static constexpr std::uint32_t kRecordVersion = 1;
+		static constexpr std::uint32_t kRecordVersion = 2;
 
 		static SoulStore& Get();
 
@@ -21,6 +21,7 @@ namespace SoulCollector
 		void OnSave(SKSE::SerializationInterface* a_intfc);
 		void OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length);
 		void OnRevert();
+		void SweepEmptied();  // main thread: release souls of reusable gems that were emptied in place
 		void OnGameLoaded();  // after the save is fully loaded: remember which bound gems the player holds
 
 		[[nodiscard]] std::optional<SoulRecipe> Find(const std::string& a_gemName) const;
@@ -36,7 +37,7 @@ namespace SoulCollector
 
 		mutable std::mutex                     mutex_;
 		std::map<std::string, SoulRecipe>      recipes_;    // key: custom gem name
-		std::set<std::string>                  inPlayer_;
-		std::vector<std::string>               order_;      // bind order, newest last (this session and loaded)   // bound gems last seen in the player's inventory
+		std::set<std::string>                  inPlayer_;   // bound gems last seen in the player's inventory
+		std::vector<std::string>               order_;      // bind order, newest last, saved in the co-save
 	};
 }

@@ -96,7 +96,10 @@ namespace SoulCollector
 			}
 			FormKey key;
 			key.plugin = s.substr(0, bar);
-			key.localID = static_cast<std::uint32_t>(std::stoul(s.substr(bar + 1), nullptr, 16));
+			const char* first = s.data() + bar + 1;
+			if (std::from_chars(first, s.data() + s.size(), key.localID, 16).ec != std::errc{}) {
+				return {};
+			}
 			return key;
 		}
 
@@ -194,7 +197,9 @@ namespace SoulCollector
 		r.level = a_target->GetLevel();
 		auto* avOwner = a_target->AsActorValueOwner();
 		for (auto av : kCapturedValues) {
-			r.values.push_back({ av, avOwner->GetBaseActorValue(av) });
+			if (avOwner) {
+				r.values.push_back({ av, avOwner->GetBaseActorValue(av) });
+			}
 		}
 		if (liveBase) {
 			if (const auto* list = liveBase->actorEffects; list && list->spells) {
@@ -276,10 +281,17 @@ namespace SoulCollector
 		r.leftHand = KeyFromJson(a_json.value("left", nlohmann::json()));
 		r.soulLevel = a_json.value("soul", 0u);
 		r.blackSoul = a_json.value("black", false);
+		if (auto it = a_json.find("trapped"); it != a_json.end() && it->is_string()) {
+			const auto t = it->get<std::string>();
+			std::from_chars(t.data(), t.data() + t.size(), r.trappedFormID, 16);
+		}
 		r.level = a_json.value("level", static_cast<std::uint16_t>(1));
 		if (auto it = a_json.find("values"); it != a_json.end() && it->is_object()) {
 			for (const auto& [k, v] : it->items()) {
-				r.values.push_back({ static_cast<RE::ActorValue>(std::stoi(k)), v.get<float>() });
+				int id = 0;
+				if (v.is_number() && std::from_chars(k.data(), k.data() + k.size(), id).ec == std::errc{}) {
+					r.values.push_back({ static_cast<RE::ActorValue>(id), v.get<float>() });
+				}
 			}
 		}
 		r.spells = KeysFromJson(a_json.value("spells", nlohmann::json()));

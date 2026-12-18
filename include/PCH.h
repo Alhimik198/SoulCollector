@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <charconv>
 #include <thread>
 #include <filesystem>
 #include <format>

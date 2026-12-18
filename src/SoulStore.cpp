@@ -28,6 +28,34 @@ namespace SoulCollector
 			return out;
 		}
 
+		// CommonLib's cross-runtime build gets sizeof(ExtraDataList) wrong (12 bytes), so `new ExtraDataList`
+		// under-allocates and the game's constructor writes past the block. Allocate the real size instead:
+		// 0x18 on SE, 0x20 on AE 1.6.629+ (virtual BaseExtraList).
+		RE::ExtraDataList* NewExtraList()
+		{
+			const bool ae = REL::Module::get().version() >= REL::Version(1, 6, 629, 0);
+			const std::size_t size = ae ? 0x20 : 0x18;
+			void* mem = RE::malloc(size);
+			if (!mem) {
+				return nullptr;
+			}
+			std::memset(mem, 0, size);
+			using func_t = void(void*);
+			REL::Relocation<func_t> ctor{ RELOCATION_ID(11437, 11583) };
+			ctor(mem);
+			return static_cast<RE::ExtraDataList*>(mem);
+		}
+
+		bool IsEmptied(RE::TESBoundObject* a_obj, RE::ExtraDataList* a_list)
+		{
+			auto* gem = a_obj ? a_obj->As<RE::TESSoulGem>() : nullptr;
+			if (!gem || gem->GetContainedSoul() != RE::SOUL_LEVEL::kNone) {
+				return false;
+			}
+			auto* soul = a_list->GetByType<RE::ExtraSoul>();
+			return !soul || *soul->soul == RE::SOUL_LEVEL::kNone;
+		}
+
 		template <class F>
 		void ForEachPlayerGemList(F&& a_fn)
 		{
@@ -70,6 +98,7 @@ namespace SoulCollector
 		if (!changes || !changes->entryList) {
 			return;
 		}
+		SweepEmptied();
 		const auto counts = player->GetInventoryCounts([](RE::TESBoundObject& a_obj) { return a_obj.Is(RE::FormType::SoulGem); });
 		std::string name;
 
@@ -141,16 +170,25 @@ namespace SoulCollector
 
 		if (!a_list) {
 			// Plain pre-filled gem without extra data: give one of them its own named list.
-			auto* single = new RE::ExtraDataList();
+			auto* single = NewExtraList();
+			if (!single) {
+				return false;
+			}
 			single->Add(new RE::ExtraTextDisplayData(a_outName.c_str()));
 			a_entry->AddExtraList(single);
 		} else if (const auto count = a_list->GetCount(); count > 1) {
 			// The filled gem stacked with others: split one off into its own named list.
+			auto* single = NewExtraList();
+			if (!single) {
+				return false;
+			}
 			auto* soul = a_list->GetByType<RE::ExtraSoul>();
 			a_list->SetCount(static_cast<std::uint16_t>(count - 1));
-			auto* single = new RE::ExtraDataList();
 			if (soul) {
 				single->Add(new RE::ExtraSoul(*soul->soul));
+			}
+			if (auto* own = a_list->GetByType<RE::ExtraOwnership>(); own && own->owner) {
+				single->Add(new RE::ExtraOwnership(own->owner));  // stolen stays stolen
 			}
 			single->Add(new RE::ExtraTextDisplayData(a_outName.c_str()));
 			a_entry->AddExtraList(single);
@@ -191,11 +229,33 @@ namespace SoulCollector
 		if (!recipes_.contains(a_wanted)) {
 			return a_wanted;
 		}
-		for (int i = 2;; ++i) {
+		for (int i = 2; i < 10000; ++i) {
 			auto candidate = std::format("{} {}", a_wanted, i);
 			if (!recipes_.contains(candidate)) {
 				return candidate;
 			}
+		}
+		return std::format("{} #{}", a_wanted, order_.size());
+	}
+
+	void SoulStore::SweepEmptied()
+	{
+		// Reusable gems (Azura's Star, Black Star) stay in the inventory when used; only their soul goes.
+		std::vector<std::string> released;
+		ForEachPlayerGemList([&](RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_list) {
+			if (const char* n = NameOf(a_list); n && IsEmptied(a_entry->object, a_list)) {
+				released.emplace_back(n);
+				a_list->RemoveByType(RE::ExtraDataType::kTextDisplayData);
+			}
+		});
+		if (released.empty()) {
+			return;
+		}
+		std::lock_guard lock(mutex_);
+		for (const auto& name : released) {
+			recipes_.erase(name);
+			inPlayer_.erase(name);
+			logger::info("Gem '{}' was emptied, its soul is released", name);
 		}
 	}
 
@@ -243,8 +303,15 @@ namespace SoulCollector
 		nlohmann::json j = nlohmann::json::object();
 		{
 			std::lock_guard lock(mutex_);
+			auto& recipes = j["recipes"] = nlohmann::json::object();
 			for (const auto& [name, recipe] : recipes_) {
-				j[name] = recipe.ToJson();
+				recipes[name] = recipe.ToJson();
+			}
+			auto& order = j["order"] = nlohmann::json::array();
+			for (const auto& name : order_) {
+				if (recipes_.contains(name)) {
+					order.push_back(name);
+				}
 			}
 		}
 		const auto text = j.dump();
@@ -257,7 +324,7 @@ namespace SoulCollector
 
 	void SoulStore::OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t)
 	{
-		if (a_version != kRecordVersion) {
+		if (a_version != 1 && a_version != kRecordVersion) {
 			logger::warn("Unknown soul recipe record version {}", a_version);
 			return;
 		}
@@ -270,15 +337,30 @@ namespace SoulCollector
 			logger::error("Soul recipe record is truncated");
 			return;
 		}
+		nlohmann::json j;
 		try {
-			auto j = nlohmann::json::parse(text);
-			std::lock_guard lock(mutex_);
-			recipes_.clear();
-			for (const auto& [name, recipe] : j.items()) {
-				recipes_[name] = SoulRecipe::FromJson(recipe);
-			}
+			j = nlohmann::json::parse(text);
 		} catch (const std::exception& e) {
 			logger::error("Soul recipe record is damaged: {}", e.what());
+			return;
+		}
+		const auto& recipes = a_version == 1 ? j : j.value("recipes", nlohmann::json::object());
+		std::lock_guard lock(mutex_);
+		recipes_.clear();
+		order_.clear();
+		for (const auto& [name, recipe] : recipes.items()) {
+			try {
+				recipes_[name] = SoulRecipe::FromJson(recipe);
+			} catch (const std::exception& e) {
+				logger::error("Soul recipe '{}' is damaged, skipped: {}", name, e.what());
+			}
+		}
+		if (a_version != 1 && j.contains("order") && j["order"].is_array()) {
+			for (const auto& name : j["order"]) {
+				if (name.is_string() && recipes_.contains(name.get<std::string>())) {
+					order_.push_back(name.get<std::string>());
+				}
+			}
 		}
 	}
 

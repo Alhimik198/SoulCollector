@@ -12,11 +12,16 @@ namespace SoulCollector
 
 		void Show(const SoulRecipe& a_recipe);  // main thread
 		void Clear();                           // removes the current projection, if any
+		void Tick(float a_delta);               // main thread, every unpaused frame
+		bool IsProjection(const RE::TESObjectREFR* a_ref) const;
 
 	private:
 		void Dress(RE::Actor* a_actor, const SoulRecipe& a_recipe);
 
 		RE::ObjectRefHandle current_;
-		std::uint32_t       generation_{ 0 };
+		SoulRecipe          recipe_;
+		float               elapsed_{ 0.0f };
+		bool                dressed_{ false };
+		bool                active_{ false };
 	};
 }
