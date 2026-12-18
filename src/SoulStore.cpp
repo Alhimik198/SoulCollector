@@ -55,90 +55,79 @@ namespace SoulCollector
 		return store;
 	}
 
-	SoulStore::GemSnapshot SoulStore::TakeSnapshot()
-	{
-		GemSnapshot snap;
-		ForEachPlayerGemList([&](RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_list) {
-			if (auto* soul = a_list->GetByType<RE::ExtraSoul>(); soul && !NameOf(a_list)) {
-				snap.unnamedSouls[{ a_entry->object->GetFormID(), static_cast<int>(*soul->soul) }] += a_list->GetCount();
-			}
-		});
-		if (auto* player = RE::PlayerCharacter::GetSingleton()) {
-			for (const auto& [obj, count] : player->GetInventoryCounts([](RE::TESBoundObject& a_obj) { return a_obj.Is(RE::FormType::SoulGem); })) {
-				snap.totals[obj->GetFormID()] = count;
-			}
-		}
-		return snap;
-	}
-
 	void SoulStore::OnSoulTrapped(SoulRecipe a_recipe)
 	{
-		// The event can arrive before the gem is filled: remember the gems now and look for what changed
-		// over the next frames on the main thread.
-		auto before = TakeSnapshot();
+		// Vanilla and soul trap managers (YASTM, GIST) swap the empty gem for a filled gem form and send
+		// SoulsTrapped afterwards, so the filled gem is already in the inventory. Bind on the main thread.
 		auto recipe = std::make_shared<SoulRecipe>(std::move(a_recipe));
-		SKSE::GetTaskInterface()->AddTask([recipe, before = std::move(before)]() mutable {
-			SoulStore::Get().TryBind(recipe, std::move(before), 0);
-		});
+		SKSE::GetTaskInterface()->AddTask([recipe]() { SoulStore::Get().Bind(*recipe); });
 	}
 
-	void SoulStore::TryBind(std::shared_ptr<SoulRecipe> a_recipe, GemSnapshot a_before, int a_attempt)
+	void SoulStore::Bind(const SoulRecipe& a_recipe)
 	{
-		constexpr int kMaxAttempts = 60;  // about a second
-		const auto    now = TakeSnapshot();
-		std::string   name;
-
-		// 1. A gem that got an ExtraSoul (empty gem filled in place).
-		for (const auto& [key, count] : now.unnamedSouls) {
-			auto it = a_before.unnamedSouls.find(key);
-			if (count > (it != a_before.unnamedSouls.end() ? it->second : 0)) {
-				bool done = false;
-				ForEachPlayerGemList([&](RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_list) {
-					auto* soul = a_list->GetByType<RE::ExtraSoul>();
-					if (!done && soul && !NameOf(a_list) && a_entry->object->GetFormID() == key.first && static_cast<int>(*soul->soul) == key.second) {
-						done = NameGem(a_entry, a_list, *a_recipe, name);
-					}
-				});
-				if (done) {
-					return;
-				}
-			}
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* changes = player ? player->GetInventoryChanges() : nullptr;
+		if (!changes || !changes->entryList) {
+			return;
 		}
-		// 2. A pre-filled gem form whose count went up (the game swapped the empty gem for a filled one).
-		for (const auto& [formID, count] : now.totals) {
-			auto it = a_before.totals.find(formID);
-			auto* gem = RE::TESForm::LookupByID<RE::TESSoulGem>(formID);
-			if (gem && gem->GetContainedSoul() != RE::SOUL_LEVEL::kNone && count > (it != a_before.totals.end() ? it->second : 0)) {
-				auto* changes = RE::PlayerCharacter::GetSingleton()->GetInventoryChanges();
-				if (changes && changes->entryList) {
-					for (auto* entry : *changes->entryList) {
-						if (entry && entry->object == gem && NameGem(entry, nullptr, *a_recipe, name)) {
+		const auto counts = player->GetInventoryCounts([](RE::TESBoundObject& a_obj) { return a_obj.Is(RE::FormType::SoulGem); });
+		std::string name;
+
+		// Pass 0: exact soul level and, for a black soul, a gem that can hold NPC souls. Pass 1: any filled gem.
+		for (int pass = 0; pass < 2; ++pass) {
+			for (auto* entry : *changes->entryList) {
+				auto* gem = entry && entry->object ? entry->object->As<RE::TESSoulGem>() : nullptr;
+				if (!gem) {
+					continue;
+				}
+				auto fits = [&](RE::SOUL_LEVEL a_level) {
+					if (a_level == RE::SOUL_LEVEL::kNone) {
+						return false;
+					}
+					if (pass == 1) {
+						return true;
+					}
+					return static_cast<std::uint32_t>(a_level) == a_recipe.soulLevel && (!a_recipe.blackSoul || gem->CanHoldNPCSoul());
+				};
+
+				// Gems whose soul sits in extra data (an empty gem filled in place).
+				int named = 0;
+				if (entry->extraLists) {
+					for (auto* xList : *entry->extraLists) {
+						if (!xList) {
+							continue;
+						}
+						if (NameOf(xList)) {
+							named += xList->GetCount();
+							continue;
+						}
+						auto* soul = xList->GetByType<RE::ExtraSoul>();
+						if (soul && fits(*soul->soul) && NameGem(entry, xList, a_recipe, name)) {
 							return;
 						}
 					}
 				}
+				// Filled gem forms (the usual case): any item of the stack that has no name yet.
+				auto it = counts.find(gem);
+				const int total = it != counts.end() ? it->second : 0;
+				if (fits(gem->GetContainedSoul()) && total - named > 0) {
+					// Prefer an unnamed extra list of this gem (ownership etc.), else a plain item.
+					RE::ExtraDataList* plainList = nullptr;
+					if (entry->extraLists) {
+						for (auto* xList : *entry->extraLists) {
+							if (xList && !NameOf(xList) && !xList->HasType<RE::ExtraSoul>()) {
+								plainList = xList;
+								break;
+							}
+						}
+					}
+					if (NameGem(entry, plainList, a_recipe, name)) {
+						return;
+					}
+				}
 			}
 		}
-
-		if (a_attempt + 1 < kMaxAttempts) {
-			SKSE::GetTaskInterface()->AddTask([a_recipe, before = std::move(a_before), a_attempt]() mutable {
-				SoulStore::Get().TryBind(a_recipe, std::move(before), a_attempt + 1);
-			});
-			return;
-		}
-		// 3. Nothing changed after the event (the gem was filled before it): take an unnamed gem holding this soul level.
-		bool done = false;
-		ForEachPlayerGemList([&](RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_list) {
-			auto* soul = a_list->GetByType<RE::ExtraSoul>();
-			if (!done && soul && !NameOf(a_list) && static_cast<std::uint32_t>(*soul->soul) == a_recipe->soulLevel) {
-				done = NameGem(a_entry, a_list, *a_recipe, name);
-			}
-		});
-		if (done) {
-			logger::info("  (no change was seen after the event, an unnamed gem with this soul level was used)");
-			return;
-		}
-		logger::warn("Soul of '{}': no filled gem appeared in the inventory, recipe not kept", a_recipe->name);
+		logger::warn("Soul of '{}': no filled gem without a name found, recipe not kept", a_recipe.name);
 		DumpGems();
 	}
 
