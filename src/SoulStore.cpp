@@ -161,6 +161,7 @@ namespace SoulCollector
 		logger::info("Soul of '{}' bound to gem '{}'", a_recipe.name, a_outName);
 		std::lock_guard lock(mutex_);
 		recipes_[a_outName] = a_recipe;
+		order_.push_back(a_outName);
 		inPlayer_.insert(a_outName);
 		return true;
 	}
@@ -286,13 +287,31 @@ namespace SoulCollector
 		std::lock_guard lock(mutex_);
 		recipes_.clear();
 		inPlayer_.clear();
+		order_.clear();
 	}
 
-	const SoulRecipe* SoulStore::Find(const std::string& a_gemName) const
+	std::optional<SoulRecipe> SoulStore::Find(const std::string& a_gemName) const
 	{
 		std::lock_guard lock(mutex_);
 		auto it = recipes_.find(a_gemName);
-		return it != recipes_.end() ? &it->second : nullptr;
+		return it != recipes_.end() ? std::optional(it->second) : std::nullopt;
+	}
+
+	std::optional<SoulRecipe> SoulStore::LastInInventory() const
+	{
+		const auto held = PlayerGemNames();
+		std::lock_guard lock(mutex_);
+		for (auto it = order_.rbegin(); it != order_.rend(); ++it) {
+			if (held.contains(*it) && recipes_.contains(*it)) {
+				return recipes_.at(*it);
+			}
+		}
+		for (const auto& name : held) {
+			if (auto r = recipes_.find(name); r != recipes_.end()) {
+				return r->second;
+			}
+		}
+		return std::nullopt;
 	}
 
 	std::size_t SoulStore::Count() const

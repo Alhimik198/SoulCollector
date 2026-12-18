@@ -23,7 +23,8 @@ namespace SoulCollector
 		void OnRevert();
 		void OnGameLoaded();  // after the save is fully loaded: remember which bound gems the player holds
 
-		[[nodiscard]] const SoulRecipe* Find(const std::string& a_gemName) const;
+		[[nodiscard]] std::optional<SoulRecipe> Find(const std::string& a_gemName) const;
+		[[nodiscard]] std::optional<SoulRecipe> LastInInventory() const;  // newest bound gem the player holds
 		[[nodiscard]] std::size_t       Count() const;
 
 	private:
@@ -35,6 +36,7 @@ namespace SoulCollector
 
 		mutable std::mutex                     mutex_;
 		std::map<std::string, SoulRecipe>      recipes_;    // key: custom gem name
-		std::set<std::string>                  inPlayer_;   // bound gems last seen in the player's inventory
+		std::set<std::string>                  inPlayer_;
+		std::vector<std::string>               order_;      // bind order, newest last (this session and loaded)   // bound gems last seen in the player's inventory
 	};
 }

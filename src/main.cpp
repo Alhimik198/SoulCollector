@@ -2,6 +2,7 @@
 #include "Config.h"
 #include "Recipe.h"
 #include "SoulStore.h"
+#include "Projection.h"
 
 namespace
 {
@@ -79,8 +80,64 @@ namespace
 		}
 	};
 
+	// Projection hotkey: in the inventory it uses the highlighted gem, elsewhere the newest captured soul.
+	class InputSink : public RE::BSTEventSink<RE::InputEvent*>
+	{
+	public:
+		static InputSink* Get()
+		{
+			static InputSink sink;
+			return &sink;
+		}
+
+		RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_event, RE::BSTEventSource<RE::InputEvent*>*) override
+		{
+			for (auto* e = a_event ? *a_event : nullptr; e; e = e->next) {
+				auto* button = e->AsButtonEvent();
+				if (!button || !button->IsDown() || e->GetDevice() != RE::INPUT_DEVICE::kKeyboard ||
+					button->GetIDCode() != SoulCollector::Config::Get().projectionKey) {
+					continue;
+				}
+				SKSE::GetTaskInterface()->AddTask([]() { Trigger(); });
+			}
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+	private:
+		static void Trigger()
+		{
+			auto* ui = RE::UI::GetSingleton();
+			if (!ui) {
+				return;
+			}
+			std::optional<SoulCollector::SoulRecipe> recipe;
+			if (ui->IsMenuOpen(RE::InventoryMenu::MENU_NAME)) {
+				auto menu = ui->GetMenu<RE::InventoryMenu>();
+				auto* list = menu ? menu->GetRuntimeData().itemList : nullptr;
+				auto* item = list ? list->GetSelectedItem() : nullptr;
+				const char* name = item ? item->data.GetName() : nullptr;
+				if (!name || !(recipe = SoulCollector::SoulStore::Get().Find(name))) {
+					return;  // not one of our gems: leave the key to the game
+				}
+			} else if (ui->GameIsPaused() || ui->IsMenuOpen(RE::Console::MENU_NAME)) {
+				return;
+			} else {
+				recipe = SoulCollector::SoulStore::Get().LastInInventory();
+				if (!recipe) {
+					RE::SendHUDMessage::ShowHUDMessage("You carry no captured souls.");
+					return;
+				}
+			}
+			SoulCollector::Projection::Get().Show(*recipe);
+		}
+	};
+
 	void OnSave(SKSE::SerializationInterface* a_intfc) { SoulCollector::SoulStore::Get().OnSave(a_intfc); }
-	void OnRevert(SKSE::SerializationInterface*) { SoulCollector::SoulStore::Get().OnRevert(); }
+	void OnRevert(SKSE::SerializationInterface*)
+	{
+		SoulCollector::Projection::Get().Clear();
+		SoulCollector::SoulStore::Get().OnRevert();
+	}
 	void OnLoad(SKSE::SerializationInterface* a_intfc)
 	{
 		std::uint32_t type = 0, version = 0, length = 0;
@@ -97,6 +154,9 @@ namespace
 			SoulCollector::SoulStore::Get().OnGameLoaded();
 		}
 		if (a_msg && a_msg->type == SKSE::MessagingInterface::kDataLoaded) {
+			if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
+				input->AddEventSink(InputSink::Get());
+			}
 			if (auto* holder = RE::ScriptEventSourceHolder::GetSingleton()) {
 				holder->AddEventSink<RE::TESContainerChangedEvent>(GemChangeSink::Get());
 			}

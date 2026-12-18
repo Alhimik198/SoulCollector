@@ -11,7 +11,12 @@
 #include <Windows.h>
 #undef GetObject  // <Windows.h> macro clashes with CommonLib methods
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <numbers>
+#include <thread>
 #include <filesystem>
 #include <format>
 #include <map>

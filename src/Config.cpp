@@ -58,6 +58,18 @@ namespace SoulCollector
 				gemNameFormat = utf8;
 			}
 		}
+		projectionKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Projection", L"iHotkey", static_cast<int>(projectionKey), file.c_str()));
+		projectionDuration = ReadFloat(file, L"Projection", L"fDuration", projectionDuration);
+		projectionDistance = ReadFloat(file, L"Projection", L"fDistance", projectionDistance);
+		{
+			wchar_t buf[256]{};
+			GetPrivateProfileStringW(L"Projection", L"sShader", L"", buf, 256, file.c_str());
+			std::wstring w(buf);
+			if (auto bar = w.rfind(L'|'); bar != std::wstring::npos) {
+				projectionShader.plugin = std::string(w.begin(), w.begin() + bar);
+				projectionShader.localID = static_cast<std::uint32_t>(std::wcstoul(w.c_str() + bar + 1, nullptr, 16));
+			}
+		}
 		enableAlly = ReadBool(file, L"Ally", L"bEnableAlly", enableAlly);
 		statMultiplier = ReadFloat(file, L"Ally", L"fStatMultiplier", statMultiplier);
 		maxAllyScale = ReadFloat(file, L"Ally", L"fMaxAllyScale", maxAllyScale);
