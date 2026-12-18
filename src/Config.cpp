@@ -1,0 +1,57 @@
+#include "PCH.h"
+#include "Config.h"
+
+namespace SoulCollector
+{
+	namespace
+	{
+		std::filesystem::path IniPath()
+		{
+			// Next to the DLL, so MO2's virtual folder resolves it.
+			wchar_t buf[MAX_PATH]{};
+			HMODULE self = nullptr;
+			GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+				reinterpret_cast<LPCWSTR>(&IniPath), &self);
+			GetModuleFileNameW(self, buf, MAX_PATH);
+			return std::filesystem::path(buf).parent_path() / L"SoulCollector.ini";
+		}
+
+		bool ReadBool(const std::wstring& a_file, const wchar_t* a_sec, const wchar_t* a_key, bool a_def)
+		{
+			return GetPrivateProfileIntW(a_sec, a_key, a_def ? 1 : 0, a_file.c_str()) != 0;
+		}
+
+		float ReadFloat(const std::wstring& a_file, const wchar_t* a_sec, const wchar_t* a_key, float a_def)
+		{
+			wchar_t buf[64]{};
+			GetPrivateProfileStringW(a_sec, a_key, L"", buf, 64, a_file.c_str());
+			if (!buf[0]) {
+				return a_def;
+			}
+			try {
+				return std::stof(buf);
+			} catch (...) {
+				return a_def;
+			}
+		}
+	}
+
+	Config& Config::Get()
+	{
+		static Config cfg;
+		return cfg;
+	}
+
+	void Config::Load()
+	{
+		const auto file = IniPath().wstring();
+		captureNPCs = ReadBool(file, L"General", L"bCaptureNPCs", captureNPCs);
+		captureCreatures = ReadBool(file, L"General", L"bCaptureCreatures", captureCreatures);
+		logRecipes = ReadBool(file, L"General", L"bLogRecipes", logRecipes);
+		enableAlly = ReadBool(file, L"Ally", L"bEnableAlly", enableAlly);
+		statMultiplier = ReadFloat(file, L"Ally", L"fStatMultiplier", statMultiplier);
+		maxAllyScale = ReadFloat(file, L"Ally", L"fMaxAllyScale", maxAllyScale);
+		logger::info("Config: NPCs={} creatures={} logRecipes={} ally={} statMult={} maxAllyScale={}",
+			captureNPCs, captureCreatures, logRecipes, enableAlly, statMultiplier, maxAllyScale);
+	}
+}

@@ -1,0 +1,255 @@
+#include "PCH.h"
+#include "Recipe.h"
+
+namespace SoulCollector
+{
+	namespace
+	{
+		using AV = RE::ActorValue;
+
+		// Values worth keeping for an ally: pools, skills, resistances, movement.
+		constexpr AV kCapturedValues[] = {
+			AV::kHealth, AV::kMagicka, AV::kStamina,
+			AV::kHealRate, AV::kMagickaRate, AV::kStaminaRate,
+			AV::kOneHanded, AV::kTwoHanded, AV::kArchery, AV::kBlock, AV::kSmithing,
+			AV::kHeavyArmor, AV::kLightArmor, AV::kPickpocket, AV::kLockpicking, AV::kSneak,
+			AV::kAlchemy, AV::kSpeech, AV::kAlteration, AV::kConjuration, AV::kDestruction,
+			AV::kIllusion, AV::kRestoration, AV::kEnchanting,
+			AV::kDamageResist, AV::kResistFire, AV::kResistFrost, AV::kResistShock,
+			AV::kResistMagic, AV::kPoisonResist, AV::kResistDisease,
+			AV::kUnarmedDamage, AV::kSpeedMult, AV::kMass,
+			AV::kAggression, AV::kConfidence,
+		};
+
+		void PushKey(std::vector<FormKey>& a_out, const RE::TESForm* a_form)
+		{
+			if (auto key = FormKey::Of(a_form); !key.Empty()) {
+				if (std::ranges::find_if(a_out, [&](const FormKey& k) { return k.plugin == key.plugin && k.localID == key.localID; }) == a_out.end()) {
+					a_out.push_back(std::move(key));
+				}
+			}
+		}
+
+		// Leveled actors get a temporary (FF) base that is gone after reload; walk to a persistent record.
+		const RE::TESNPC* PersistentBase(RE::Actor* a_actor)
+		{
+			const RE::TESNPC* npc = a_actor->GetActorBase();
+			if (npc && !npc->IsDynamicForm()) {
+				return npc;
+			}
+			if (auto* tmpl = a_actor->GetTemplateBase(); tmpl && !tmpl->IsDynamicForm()) {
+				return tmpl;
+			}
+			if (npc) {
+				if (auto* face = npc->GetRootFaceNPC(); face && !face->IsDynamicForm()) {
+					return face;
+				}
+			}
+			return nullptr;
+		}
+
+		nlohmann::json KeyJson(const FormKey& a_key)
+		{
+			if (a_key.Empty()) {
+				return nullptr;
+			}
+			return std::format("{}|{:06X}", a_key.plugin, a_key.localID);
+		}
+
+		FormKey KeyFromJson(const nlohmann::json& a_json)
+		{
+			if (!a_json.is_string()) {
+				return {};
+			}
+			const auto s = a_json.get<std::string>();
+			const auto bar = s.rfind('|');
+			if (bar == std::string::npos) {
+				return {};
+			}
+			FormKey key;
+			key.plugin = s.substr(0, bar);
+			key.localID = static_cast<std::uint32_t>(std::stoul(s.substr(bar + 1), nullptr, 16));
+			return key;
+		}
+
+		nlohmann::json KeysJson(const std::vector<FormKey>& a_keys)
+		{
+			auto arr = nlohmann::json::array();
+			for (const auto& k : a_keys) {
+				arr.push_back(KeyJson(k));
+			}
+			return arr;
+		}
+
+		std::vector<FormKey> KeysFromJson(const nlohmann::json& a_json)
+		{
+			std::vector<FormKey> out;
+			if (a_json.is_array()) {
+				for (const auto& j : a_json) {
+					if (auto k = KeyFromJson(j); !k.Empty()) {
+						out.push_back(std::move(k));
+					}
+				}
+			}
+			return out;
+		}
+	}
+
+	FormKey FormKey::Of(const RE::TESForm* a_form)
+	{
+		if (!a_form || a_form->IsDynamicForm()) {
+			return {};
+		}
+		const auto* file = a_form->GetFile(0);
+		if (!file) {
+			return {};
+		}
+		FormKey key;
+		key.plugin = std::string(file->GetFilename());
+		key.localID = a_form->GetLocalFormID();
+		return key;
+	}
+
+	RE::TESForm* FormKey::Resolve() const
+	{
+		if (Empty()) {
+			return nullptr;
+		}
+		auto* dh = RE::TESDataHandler::GetSingleton();
+		return dh ? dh->LookupForm(localID, plugin) : nullptr;
+	}
+
+	std::optional<SoulRecipe> SoulRecipe::Capture(RE::Actor* a_target)
+	{
+		if (!a_target) {
+			return std::nullopt;
+		}
+		const auto* base = PersistentBase(a_target);
+		if (!base) {
+			logger::warn("Capture: {:08X} has no persistent base record, skipped", a_target->GetFormID());
+			return std::nullopt;
+		}
+
+		SoulRecipe r;
+		r.trappedFormID = a_target->GetFormID();
+		if (const char* n = a_target->GetDisplayFullName(); n && *n) {
+			r.name = n;
+		}
+		r.base = FormKey::Of(base);
+
+		const auto* liveBase = a_target->GetActorBase();
+		if (liveBase) {
+			r.female = liveBase->IsFemale();
+			if (const auto* face = const_cast<RE::TESNPC*>(liveBase)->GetRootFaceNPC()) {
+				r.faceNPC = FormKey::Of(face);
+			}
+		}
+		auto* race = a_target->GetRace();
+		r.race = FormKey::Of(race);
+		r.isNPC = race && race->HasKeywordString("ActorTypeNPC");
+		r.scale = a_target->GetScale();
+		r.soulLevel = static_cast<std::uint32_t>(a_target->GetSoulSize());
+
+		// Worn armor and clothing straight from the inventory, so generated outfits are kept as rolled.
+		for (const auto& [obj, data] : a_target->GetInventory()) {
+			const auto& entry = data.second;
+			if (obj && entry && entry->IsWorn() && obj->Is(RE::FormType::Armor)) {
+				PushKey(r.worn, obj);
+			}
+		}
+		r.rightHand = FormKey::Of(a_target->GetEquippedObject(false));
+		r.leftHand = FormKey::Of(a_target->GetEquippedObject(true));
+
+		// Stats for the optional ally mode.
+		r.level = a_target->GetLevel();
+		auto* avOwner = a_target->AsActorValueOwner();
+		for (auto av : kCapturedValues) {
+			r.values.push_back({ av, avOwner->GetBaseActorValue(av) });
+		}
+		if (liveBase) {
+			if (const auto* list = liveBase->actorEffects; list && list->spells) {
+				for (std::uint32_t i = 0; i < list->numSpells; ++i) {
+					PushKey(r.spells, list->spells[i]);
+				}
+			}
+			for (std::uint32_t i = 0; liveBase->perks && i < liveBase->perkCount; ++i) {
+				PushKey(r.perks, liveBase->perks[i].perk);
+			}
+		}
+		for (auto* spell : a_target->GetActorRuntimeData().addedSpells) {
+			PushKey(r.spells, spell);
+		}
+
+		// Memory: where and when.
+		if (auto* loc = a_target->GetCurrentLocation(); loc && loc->GetName() && *loc->GetName()) {
+			r.location = loc->GetName();
+		} else if (auto* cell = a_target->GetParentCell(); cell && cell->GetName()) {
+			r.location = cell->GetName();
+		}
+		if (auto* cal = RE::Calendar::GetSingleton()) {
+			r.gameDaysPassed = cal->GetDaysPassed();
+		}
+		if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+			r.playerLevel = player->GetLevel();
+		}
+		return r;
+	}
+
+	nlohmann::json SoulRecipe::ToJson() const
+	{
+		nlohmann::json j;
+		j["v"] = 1;
+		j["name"] = name;
+		j["base"] = KeyJson(base);
+		j["face"] = KeyJson(faceNPC);
+		j["race"] = KeyJson(race);
+		j["npc"] = isNPC;
+		j["female"] = female;
+		j["scale"] = scale;
+		j["worn"] = KeysJson(worn);
+		j["right"] = KeyJson(rightHand);
+		j["left"] = KeyJson(leftHand);
+		j["soul"] = soulLevel;
+		j["trapped"] = std::format("{:08X}", trappedFormID);
+		j["level"] = level;
+		auto vals = nlohmann::json::object();
+		for (const auto& v : values) {
+			vals[std::to_string(static_cast<int>(v.av))] = v.base;
+		}
+		j["values"] = vals;
+		j["spells"] = KeysJson(spells);
+		j["perks"] = KeysJson(perks);
+		j["location"] = location;
+		j["day"] = gameDaysPassed;
+		j["playerLevel"] = playerLevel;
+		return j;
+	}
+
+	SoulRecipe SoulRecipe::FromJson(const nlohmann::json& a_json)
+	{
+		SoulRecipe r;
+		r.name = a_json.value("name", "");
+		r.base = KeyFromJson(a_json.value("base", nlohmann::json()));
+		r.faceNPC = KeyFromJson(a_json.value("face", nlohmann::json()));
+		r.race = KeyFromJson(a_json.value("race", nlohmann::json()));
+		r.isNPC = a_json.value("npc", false);
+		r.female = a_json.value("female", false);
+		r.scale = a_json.value("scale", 1.0f);
+		r.worn = KeysFromJson(a_json.value("worn", nlohmann::json()));
+		r.rightHand = KeyFromJson(a_json.value("right", nlohmann::json()));
+		r.leftHand = KeyFromJson(a_json.value("left", nlohmann::json()));
+		r.soulLevel = a_json.value("soul", 0u);
+		r.level = a_json.value("level", static_cast<std::uint16_t>(1));
+		if (auto it = a_json.find("values"); it != a_json.end() && it->is_object()) {
+			for (const auto& [k, v] : it->items()) {
+				r.values.push_back({ static_cast<RE::ActorValue>(std::stoi(k)), v.get<float>() });
+			}
+		}
+		r.spells = KeysFromJson(a_json.value("spells", nlohmann::json()));
+		r.perks = KeysFromJson(a_json.value("perks", nlohmann::json()));
+		r.location = a_json.value("location", "");
+		r.gameDaysPassed = a_json.value("day", 0.0f);
+		r.playerLevel = a_json.value("playerLevel", static_cast<std::uint16_t>(1));
+		return r;
+	}
+}

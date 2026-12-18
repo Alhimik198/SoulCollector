@@ -1,0 +1,11 @@
+# Build output
+/build/
+/out/
+/.vs/
+/vcpkg_installed/
+CMakeUserPresets.json
+*.user
+*.aps
+
+# Local logs / exports
+*.log
