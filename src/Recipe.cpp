@@ -48,6 +48,34 @@ namespace SoulCollector
 			return nullptr;
 		}
 
+		// GetSoulSize reports none for many creatures; the game derives the soul from the actor level
+		// using these settings (defaults 4/16/28/38).
+		std::uint32_t CreatureSoulLevel(RE::Actor* a_actor)
+		{
+			if (const auto direct = static_cast<std::uint32_t>(a_actor->GetSoulSize()); direct != 0) {
+				return direct;
+			}
+			auto setting = [](const char* a_name, int a_def) {
+				auto* gs = RE::GameSettingCollection::GetSingleton();
+				auto* s = gs ? gs->GetSetting(a_name) : nullptr;
+				return s ? static_cast<int>(s->GetInteger()) : a_def;
+			};
+			const int level = a_actor->GetLevel();
+			if (level >= setting("iGrandSoulActorLevel", 38)) {
+				return static_cast<std::uint32_t>(RE::SOUL_LEVEL::kGrand);
+			}
+			if (level >= setting("iGreaterSoulActorLevel", 28)) {
+				return static_cast<std::uint32_t>(RE::SOUL_LEVEL::kGreater);
+			}
+			if (level >= setting("iCommonSoulActorLevel", 16)) {
+				return static_cast<std::uint32_t>(RE::SOUL_LEVEL::kCommon);
+			}
+			if (level >= setting("iLesserSoulActorLevel", 4)) {
+				return static_cast<std::uint32_t>(RE::SOUL_LEVEL::kLesser);
+			}
+			return static_cast<std::uint32_t>(RE::SOUL_LEVEL::kPetty);
+		}
+
 		nlohmann::json KeyJson(const FormKey& a_key)
 		{
 			if (a_key.Empty()) {
@@ -150,7 +178,7 @@ namespace SoulCollector
 		r.scale = a_target->GetScale();
 		// NPC souls are black: GetSoulSize reports none for them, the game stores them as grand.
 		r.blackSoul = r.isNPC;
-		r.soulLevel = r.isNPC ? static_cast<std::uint32_t>(RE::SOUL_LEVEL::kGrand) : static_cast<std::uint32_t>(a_target->GetSoulSize());
+		r.soulLevel = r.isNPC ? static_cast<std::uint32_t>(RE::SOUL_LEVEL::kGrand) : CreatureSoulLevel(a_target);
 
 		// Worn armor and clothing straight from the inventory, so generated outfits are kept as rolled.
 		for (const auto& [obj, data] : a_target->GetInventory()) {
