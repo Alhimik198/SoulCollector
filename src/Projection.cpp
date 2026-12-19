@@ -28,6 +28,20 @@ namespace SoulCollector
 			return;
 		}
 		elapsed_ += a_delta;
+		if (ally_) {
+			if (actor->IsDead()) {
+				// Fade away instead of leaving a corpse to loot.
+				if ((deadFor_ += a_delta) >= 2.0f) {
+					logger::info("Ally '{}' has fallen", recipe_.name);
+					Clear();
+				}
+				return;
+			}
+			if ((sincePackage_ += a_delta) >= 3.0f) {
+				sincePackage_ = 0.0f;
+				KeepFollowing(actor);
+			}
+		}
 		// Equipment and the shader need the 3D, which only loads while the game runs.
 		if (!dressed_ && elapsed_ >= 0.3f && actor->Get3D()) {
 			dressed_ = true;
@@ -37,13 +51,95 @@ namespace SoulCollector
 				actor->ApplyEffectShader(shader->As<RE::TESEffectShader>(), -1.0f);
 			}
 		}
-		if (elapsed_ >= Config::Get().projectionDuration) {
+		const auto& cfg = Config::Get();
+		if (elapsed_ >= (ally_ ? cfg.allyDuration : cfg.projectionDuration)) {
+			if (ally_) {
+				RE::SendHUDMessage::ShowHUDMessage(std::format("{} returns to the gem.", recipe_.name).c_str());
+			}
 			Clear();
+		}
+	}
+
+	void Projection::TickCooldowns(float a_delta)
+	{
+		for (auto it = cooldowns_.begin(); it != cooldowns_.end();) {
+			it->second -= a_delta;
+			it = it->second <= 0.0f ? cooldowns_.erase(it) : std::next(it);
+		}
+	}
+
+	void Projection::KeepFollowing(RE::Actor* a_actor)
+	{
+		// Vanilla follow-the-player package (Howl of the Pack wolves); re-applied when the AI drops it.
+		static auto* follow = RE::TESForm::LookupByID<RE::TESPackage>(0x0010ACD1);
+		if (!follow || a_actor->IsInCombat()) {
+			return;
+		}
+		auto* process = a_actor->GetActorRuntimeData().currentProcess;
+		if (process && process->currentPackage.package == follow) {
+			return;
+		}
+		a_actor->PutCreatedPackage(follow, true, false, false);
+	}
+
+	void Projection::MakeAlly(RE::Actor* a_actor, const SoulRecipe& a_recipe)
+	{
+		const auto& cfg = Config::Get();
+		// Drop the original allegiances (bandits, wolves...), join the player.
+		std::vector<RE::TESFaction*> factions;
+		a_actor->VisitFactions([&](RE::TESFaction* a_faction, std::int8_t) {
+			if (a_faction) {
+				factions.push_back(a_faction);
+			}
+			return false;
+		});
+		for (auto* f : factions) {
+			a_actor->RemoveFromFaction(f);
+		}
+		if (auto* playerFaction = RE::TESForm::LookupByID<RE::TESFaction>(0x00000DB1)) {
+			a_actor->AddToFaction(playerFaction, 0);
+		}
+		a_actor->GetActorRuntimeData().boolBits.set(RE::Actor::BOOL_BITS::kPlayerTeammate);
+
+		// The soul's own strength.
+		auto* av = a_actor->AsActorValueOwner();
+		for (const auto& [id, value] : a_recipe.values) {
+			const bool pool = id == RE::ActorValue::kHealth || id == RE::ActorValue::kMagicka || id == RE::ActorValue::kStamina;
+			av->SetBaseActorValue(id, pool ? value * cfg.statMultiplier : value);
+		}
+		av->SetBaseActorValue(RE::ActorValue::kAggression, 0.0f);   // never starts a fight on its own
+		av->SetBaseActorValue(RE::ActorValue::kConfidence, 4.0f);   // never flees
+		av->SetBaseActorValue(RE::ActorValue::kAssistance, 2.0f);   // helps the player
+		for (const auto& key : a_recipe.spells) {
+			if (auto* form = key.Resolve(); form && form->Is(RE::FormType::Spell)) {
+				a_actor->AddSpell(form->As<RE::SpellItem>());
+			}
+		}
+		a_actor->EvaluatePackage(true, false);
+		KeepFollowing(a_actor);
+	}
+
+	RE::FormID Projection::CurrentFormID() const
+	{
+		auto ref = current_.get();
+		return ref ? ref->GetFormID() : 0;
+	}
+
+	void Projection::RemoveLeftover(RE::FormID a_id)
+	{
+		auto* actor = a_id ? RE::TESForm::LookupByID<RE::Actor>(a_id) : nullptr;
+		if (actor && actor->IsPlayerTeammate() && !actor->IsPlayerRef()) {
+			actor->Disable();
+			actor->SetDelete(true);
+			logger::info("Removed an ally left in the save ({:08X})", a_id);
 		}
 	}
 
 	void Projection::Clear()
 	{
+		if (active_ && ally_) {
+			cooldowns_[recipe_.name] = Config::Get().allyCooldown;
+		}
 		active_ = false;
 		if (auto ref = current_.get()) {
 			ref->Disable();
@@ -69,6 +165,15 @@ namespace SoulCollector
 			return;
 		}
 
+		const auto& cfg = Config::Get();
+		const bool  ally = cfg.enableAlly;
+		if (ally) {
+			if (auto it = cooldowns_.find(a_recipe.name); it != cooldowns_.end()) {
+				RE::SendHUDMessage::ShowHUDMessage(std::format("{} is resting ({:.0f} s).", a_recipe.name, it->second).c_str());
+				return;
+			}
+		}
+
 		Clear();
 		auto placed = player->PlaceObjectAtMe(npc, false);
 		auto* actor = placed ? placed->As<RE::Actor>() : nullptr;
@@ -78,7 +183,6 @@ namespace SoulCollector
 		}
 
 		// In front of the player, facing them.
-		const auto& cfg = Config::Get();
 		const float yaw = player->data.angle.z;
 		RE::NiPoint3 pos = player->GetPosition();
 		pos.x += std::sin(yaw) * cfg.projectionDistance;
@@ -86,31 +190,39 @@ namespace SoulCollector
 		actor->SetPosition(pos, true);
 		actor->data.angle.z = yaw + std::numbers::pi_v<float>;
 		if (a_recipe.scale > 0.0f) {
-			actor->GetReferenceRuntimeData().refScale = static_cast<std::uint16_t>(std::clamp(a_recipe.scale, 0.1f, 10.0f) * 100.0f);
+			actor->GetReferenceRuntimeData().refScale = static_cast<std::uint16_t>(std::clamp(a_recipe.scale, 0.1f, ally ? cfg.maxAllyScale : 10.0f) * 100.0f);
 		}
 
-		// A memory, not a person: no AI, no talking, no fighting.
-		actor->EnableAI(false);
-		actor->SetActivationBlocked(true);
-		actor->StopCombat();
-		if (auto* playerFaction = RE::TESForm::LookupByID<RE::TESFaction>(0x00000DB1)) {
-			actor->AddToFaction(playerFaction, 0);
-		}
+		actor->SetActivationBlocked(true);  // no talking, no looting
+		if (ally) {
+			MakeAlly(actor, a_recipe);
+			cooldowns_[a_recipe.name] = cfg.allyCooldown + cfg.allyDuration;
+		} else {
+			// A memory, not a person: no AI, no talking, no fighting.
+			actor->EnableAI(false);
+			actor->StopCombat();
+			if (auto* playerFaction = RE::TESForm::LookupByID<RE::TESFaction>(0x00000DB1)) {
+				actor->AddToFaction(playerFaction, 0);
+			}
 
-		// Ghost flag: weapons and spells pass through, nobody can kill, loot or re-trap the memory.
-		if (auto* ghost = RE::BSExtraData::Create<RE::ExtraGhost>()) {
-			ghost->ghost = true;
-			actor->extraList.Add(ghost);
+			// Ghost flag: weapons and spells pass through, nobody can kill, loot or re-trap the memory.
+			if (auto* ghost = RE::BSExtraData::Create<RE::ExtraGhost>()) {
+				ghost->ghost = true;
+				actor->extraList.Add(ghost);
+			}
+			actor->SetCollision(false);
 		}
-		actor->SetCollision(false);
 
 		current_ = actor->CreateRefHandle();
 		recipe_ = a_recipe;
 		elapsed_ = 0.0f;
 		dressed_ = false;
+		ally_ = ally;
+		deadFor_ = 0.0f;
+		sincePackage_ = 0.0f;
 		active_ = true;
 
-		logger::info("Projection of '{}' shown ({}|{:06X})", a_recipe.name, a_recipe.faceNPC.Empty() ? a_recipe.base.plugin : a_recipe.faceNPC.plugin,
+		logger::info("{} of '{}' shown ({}|{:06X})", ally ? "Ally" : "Projection", a_recipe.name, a_recipe.faceNPC.Empty() ? a_recipe.base.plugin : a_recipe.faceNPC.plugin,
 			a_recipe.faceNPC.Empty() ? a_recipe.base.localID : a_recipe.faceNPC.localID);
 	}
 

@@ -146,6 +146,7 @@ namespace
 				return;
 			}
 			SoulCollector::Projection::Get().Tick(a_delta);
+			SoulCollector::Projection::Get().TickCooldowns(a_delta);
 			static float sinceSweep = 0.0f;
 			if ((sinceSweep += a_delta) >= 2.0f) {
 				sinceSweep = 0.0f;
@@ -161,7 +162,17 @@ namespace
 		}
 	};
 
-	void OnSave(SKSE::SerializationInterface* a_intfc) { SoulCollector::SoulStore::Get().OnSave(a_intfc); }
+	constexpr std::uint32_t kAllyRecord = 'SUMN';
+	RE::FormID              g_leftoverAlly = 0;
+
+	void OnSave(SKSE::SerializationInterface* a_intfc)
+	{
+		SoulCollector::SoulStore::Get().OnSave(a_intfc);
+		const RE::FormID ally = SoulCollector::Projection::Get().IsAlly() ? SoulCollector::Projection::Get().CurrentFormID() : 0;
+		if (ally && a_intfc->OpenRecord(kAllyRecord, 1)) {
+			a_intfc->WriteRecordData(ally);
+		}
+	}
 	void OnRevert(SKSE::SerializationInterface*)
 	{
 		SoulCollector::Projection::Get().Clear();
@@ -173,6 +184,11 @@ namespace
 		while (a_intfc->GetNextRecordInfo(type, version, length)) {
 			if (type == SoulCollector::SoulStore::kRecordType) {
 				SoulCollector::SoulStore::Get().OnLoad(a_intfc, version, length);
+			} else if (type == kAllyRecord) {
+				RE::FormID id = 0;
+				if (a_intfc->ReadRecordData(id) && a_intfc->ResolveFormID(id, id)) {
+					g_leftoverAlly = id;
+				}
 			}
 		}
 	}
@@ -181,9 +197,10 @@ namespace
 	{
 		if (a_msg && (a_msg->type == SKSE::MessagingInterface::kPostLoadGame || a_msg->type == SKSE::MessagingInterface::kNewGame)) {
 			SoulCollector::SoulStore::Get().OnGameLoaded();
+			SoulCollector::Projection::RemoveLeftover(std::exchange(g_leftoverAlly, 0));
 		}
-		if (a_msg && a_msg->type == SKSE::MessagingInterface::kSaveGame) {
-			SoulCollector::Projection::Get().Clear();  // never bake a projection into the save
+		if (a_msg && a_msg->type == SKSE::MessagingInterface::kSaveGame && !SoulCollector::Projection::Get().IsAlly()) {
+			SoulCollector::Projection::Get().Clear();  // never bake a memory into the save; an ally is noted in the co-save
 		}
 		if (a_msg && a_msg->type == SKSE::MessagingInterface::kDataLoaded) {
 			if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {

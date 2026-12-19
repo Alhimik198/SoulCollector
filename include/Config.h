@@ -15,7 +15,9 @@ namespace SoulCollector
 		float         projectionDistance{ 150.0f };
 		FormKey       projectionShader{ "Skyrim.esm", 0x03B6CB };  // GhostFXShader
 
-		bool  enableAlly{ false };
+		bool  enableAlly{ true };   // the gem calls an ally; 0 = memory projection
+		float allyDuration{ 120.0f };
+		float allyCooldown{ 60.0f };
 		float statMultiplier{ 1.0f };
 		float maxAllyScale{ 1.5f };
 

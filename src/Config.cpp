@@ -76,8 +76,10 @@ namespace SoulCollector
 		enableAlly = ReadBool(file, L"Ally", L"bEnableAlly", enableAlly);
 		statMultiplier = ReadFloat(file, L"Ally", L"fStatMultiplier", statMultiplier);
 		maxAllyScale = ReadFloat(file, L"Ally", L"fMaxAllyScale", maxAllyScale);
-		logger::info("Config: NPCs={} creatures={} logRecipes={} ally={} statMult={} maxAllyScale={}",
-			captureNPCs, captureCreatures, logRecipes, enableAlly, statMultiplier, maxAllyScale);
+		allyDuration = ReadFloat(file, L"Ally", L"fDuration", allyDuration);
+		allyCooldown = ReadFloat(file, L"Ally", L"fCooldown", allyCooldown);
+		logger::info("Config: NPCs={} creatures={} logRecipes={} ally={} statMult={} maxAllyScale={} allyDuration={}s cooldown={}s",
+			captureNPCs, captureCreatures, logRecipes, enableAlly, statMultiplier, maxAllyScale, allyDuration, allyCooldown);
 		logger::info("Config: projection key={} duration={}s distance={} shader={}|{:06X}", projectionKey, projectionDuration,
 			projectionDistance, projectionShader.plugin, projectionShader.localID);
 	}
