@@ -135,7 +135,6 @@ namespace SoulCollector
 				a_actor->extraList.Add(ghost);
 			}
 		}
-		a_actor->SetCollision(false);
 	}
 
 	void Summons::ApplyKind(RE::Actor* a_actor, Slot& a_slot, bool a_fresh)
@@ -146,7 +145,7 @@ namespace SoulCollector
 				MakeAlly(a_actor, a_slot.recipe);
 			}
 			a_actor->EnableAI(true);
-			KeepFollowing(a_actor);
+			KeepFollowing(a_actor, true);
 			break;
 		case SummonKind::kExhibit:
 			if (a_fresh) {
@@ -155,7 +154,7 @@ namespace SoulCollector
 			a_actor->EnableAI(a_slot.following);
 			if (a_slot.following) {
 				a_actor->EvaluatePackage(true, false);
-				KeepFollowing(a_actor);
+				KeepFollowing(a_actor, true);
 			}
 			break;
 		case SummonKind::kMemory:
@@ -168,16 +167,20 @@ namespace SoulCollector
 		}
 	}
 
-	void Summons::KeepFollowing(RE::Actor* a_actor)
+	void Summons::KeepFollowing(RE::Actor* a_actor, bool a_force)
 	{
-		// Vanilla follow-the-player package; re-applied when the AI falls back to the base record's packages.
+		// Vanilla follow-the-player package. The engine runs it as its own copy, so "is it current" cannot be
+		// told by pointer; re-applying it restarts the AI and makes the actor twitch. So it is put once, and
+		// again only when the actor has clearly stopped following (fell far behind).
 		static auto* follow = RE::TESForm::LookupByID<RE::TESPackage>(kFollowPackage);
 		if (!follow || a_actor->IsInCombat()) {
 			return;
 		}
-		auto* process = a_actor->GetActorRuntimeData().currentProcess;
-		if (process && process->currentPackage.package == follow) {
-			return;
+		if (!a_force) {
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			if (!player || a_actor->GetPosition().GetDistance(player->GetPosition()) < 1200.0f) {
+				return;
+			}
 		}
 		a_actor->PutCreatedPackage(follow, true, false, false);
 	}
@@ -252,20 +255,36 @@ namespace SoulCollector
 
 	int Summons::FreeExhibitIndex() const
 	{
-		return static_cast<int>(std::ranges::count_if(slots_, [](const Slot& s) { return s.kind == SummonKind::kExhibit; }));
+		for (int i = 0;; ++i) {
+			if (std::ranges::none_of(slots_, [&](const Slot& s) { return s.kind == SummonKind::kExhibit && s.ring == i; })) {
+				return i;
+			}
+		}
+	}
+
+	bool Summons::HasExhibit(const std::string& a_name) const
+	{
+		return std::ranges::any_of(slots_, [&](const Slot& s) { return s.kind == SummonKind::kExhibit && s.recipe.name == a_name && s.handle; });
 	}
 
 	bool Summons::SummonExhibit(const SoulRecipe& a_recipe)
 	{
 		const auto& cfg = Config::Get();
-		const int index = FreeExhibitIndex();
-		if (index >= cfg.maxExhibits) {
+		if (HasExhibit(a_recipe.name)) {
+			Notify(std::format("{}: {}", a_recipe.name, Lang::T("already on display")));
+			return false;
+		}
+		const int count = static_cast<int>(std::ranges::count_if(slots_, [](const Slot& s) { return s.kind == SummonKind::kExhibit; }));
+		if (count >= cfg.maxExhibits) {
 			Notify(Lang::T("Exhibit limit reached."));
 			return false;
 		}
-		// A ring around the player, first one in front.
-		const float step = 2.0f * std::numbers::pi_v<float> / static_cast<float>(std::max(cfg.maxExhibits, 1));
-		auto* actor = Place(a_recipe, step * static_cast<float>(index), cfg.exhibitRadius, 10.0f);
+		// Rings of eight around the player, first one in front; each next ring wider and turned half a step.
+		const int   index = FreeExhibitIndex();
+		const int   ring = index / 8;
+		const float step = std::numbers::pi_v<float> / 4.0f;
+		const float angle = step * static_cast<float>(index % 8) + (ring % 2 ? step * 0.5f : 0.0f);
+		auto* actor = Place(a_recipe, angle, cfg.exhibitRadius * (1.0f + 0.6f * static_cast<float>(ring)), 10.0f);
 		if (!actor) {
 			return false;
 		}
@@ -273,9 +292,10 @@ namespace SoulCollector
 		slot.handle = actor->CreateRefHandle();
 		slot.recipe = a_recipe;
 		slot.kind = SummonKind::kExhibit;
+		slot.ring = index;
 		ApplyKind(actor, slot, true);
 		slots_.push_back(std::move(slot));
-		logger::info("Exhibit of '{}' summoned ({}/{})", a_recipe.name, index + 1, cfg.maxExhibits);
+		logger::info("Exhibit of '{}' summoned ({}/{})", a_recipe.name, count + 1, cfg.maxExhibits);
 		return true;
 	}
 
@@ -389,7 +409,7 @@ namespace SoulCollector
 					SyncAllyHealth(actor);
 				}
 				if (s.following) {
-					KeepFollowing(actor);
+					KeepFollowing(actor, false);
 				}
 			}
 			const float limit = s.kind == SummonKind::kAlly ? cfg.allyDuration : s.kind == SummonKind::kMemory ? cfg.projectionDuration : -1.0f;
@@ -530,6 +550,9 @@ namespace SoulCollector
 			slot.following = p.following;
 			slot.elapsed = p.elapsed;
 			slot.dressed = true;  // the outfit was saved with the actor; the shader was not
+			if (slot.kind == SummonKind::kExhibit) {
+				slot.ring = FreeExhibitIndex();
+			}
 			ApplyKind(actor, slot, false);
 			slots_.push_back(std::move(slot));
 		}

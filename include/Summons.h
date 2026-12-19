@@ -40,6 +40,7 @@ namespace SoulCollector
 		void Tick(float a_delta);
 		void TickCooldowns(float a_delta);
 
+		[[nodiscard]] bool HasExhibit(const std::string& a_name) const;
 		[[nodiscard]] bool IsSummon(const RE::TESObjectREFR* a_ref) const;
 		[[nodiscard]] std::vector<SummonInfo> List() const;       // main thread
 		[[nodiscard]] std::vector<SummonInfo> Published() const;  // any thread: copy refreshed every tick
@@ -61,6 +62,7 @@ namespace SoulCollector
 			bool                shaded{ false };
 			float               deadFor{ 0.0f };
 			float               sinceUpkeep{ 0.0f };
+			int                 ring{ -1 };  // exhibit place around the player
 		};
 
 		struct Pending
@@ -79,7 +81,7 @@ namespace SoulCollector
 		void       SyncAllyHealth(RE::Actor* a_actor);
 		void       Remove(Slot& a_slot);
 		static void Dress(RE::Actor* a_actor, const SoulRecipe& a_recipe);
-		static void KeepFollowing(RE::Actor* a_actor);
+		static void KeepFollowing(RE::Actor* a_actor, bool a_force);
 		static void Neutralize(RE::Actor* a_actor);
 		int        FreeExhibitIndex() const;
 

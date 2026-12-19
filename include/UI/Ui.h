@@ -2,53 +2,80 @@
 
 namespace SoulCollector::UI
 {
-	// The few widgets the bestiary needs. Two backends implement it: SKSE Menu Framework (its own ImGui
-	// in its DLL) and our own overlay (ImGui linked here). Their ImGui headers cannot share a translation
-	// unit, so the view talks to this interface only.
+	enum class Tone
+	{
+		kNormal,
+		kAccent,  // gold
+		kTitle,
+		kMuted,
+		kGood,
+		kBad,
+	};
+
+	// The widgets the bestiary needs. Two backends implement it: SKSE Menu Framework (its own ImGui in its
+	// DLL, plain look) and our own overlay (ImGui linked here, styled after EleriumUI). Their ImGui headers
+	// cannot share a translation unit, so the view talks to this interface only.
 	class Ui
 	{
 	public:
 		virtual ~Ui() = default;
 
-		virtual void  Text(const char* a_text) = 0;
-		virtual void  TextDisabled(const char* a_text) = 0;
-		virtual void  TextWrapped(const char* a_text) = 0;
-		virtual void  Heading(const char* a_text) = 0;  // separator with a title
-		virtual void  Separator() = 0;
-		virtual void  SameLine() = 0;
-		virtual void  Spacing() = 0;
-		virtual bool  Button(const char* a_label) = 0;
-		virtual bool  SmallButton(const char* a_label) = 0;
-		virtual bool  Selectable(const char* a_label, bool a_selected) = 0;
-		virtual bool  RadioButton(const char* a_label, bool a_active) = 0;
-		virtual bool  InputTextWithHint(const char* a_id, const char* a_hint, char* a_buf, std::size_t a_size) = 0;
-		virtual bool  SliderInt(const char* a_label, int* a_v, int a_min, int a_max) = 0;
-		virtual bool  SliderFloat(const char* a_label, float* a_v, float a_min, float a_max, const char* a_fmt) = 0;
-		virtual bool  BeginChild(const char* a_id, float a_w, float a_h, bool a_border) = 0;
-		virtual void  EndChild() = 0;
-		virtual bool  BeginTabBar(const char* a_id) = 0;
-		virtual void  EndTabBar() = 0;
-		virtual bool  BeginTabItem(const char* a_label) = 0;
-		virtual void  EndTabItem() = 0;
-		virtual void  PushID(int a_id) = 0;
-		virtual void  PopID() = 0;
-		virtual void  SetNextItemWidth(float a_w) = 0;
+		// text
+		virtual void Text(const char* a_text) = 0;
+		virtual void TextTone(Tone a_tone, const char* a_text) = 0;
+		virtual void Title(const char* a_text) = 0;  // large accent heading
+		virtual void Hint(const char* a_text) = 0;   // wrapped explanation in muted colour
+		virtual void Pill(const char* a_text, Tone a_tone) = 0;
+		virtual void Row(const char* a_label, const char* a_value) = 0;  // label / value pair
+		virtual void Tooltip(const char* a_text) = 0;                    // for the item drawn last
+
+		// layout
+		virtual void Separator() = 0;
+		virtual void SameLine() = 0;
+		virtual void Spacing() = 0;
+		virtual bool BeginChild(const char* a_id, float a_w, float a_h, bool a_border) = 0;
+		virtual void EndChild() = 0;
+		virtual void BeginSection(const char* a_title) = 0;  // a framed card with a title
+		virtual void EndSection() = 0;
+		virtual bool BeginTabBar(const char* a_id) = 0;
+		virtual void EndTabBar() = 0;
+		virtual bool BeginTabItem(const char* a_label) = 0;
+		virtual void EndTabItem() = 0;
+		virtual void PushID(int a_id) = 0;
+		virtual void PopID() = 0;
+		virtual void SetNextItemWidth(float a_w) = 0;
 		virtual float AvailWidth() = 0;
 		virtual float AvailHeight() = 0;
+
+		// controls
+		virtual bool Button(const char* a_label) = 0;
+		virtual bool SmallButton(const char* a_label) = 0;
+		virtual bool PrimaryButton(const char* a_label, bool a_enabled) = 0;  // full-width call to action
+		virtual bool KeyChip(const char* a_label, bool a_capturing) = 0;      // a hotkey shown as a key cap
+		virtual bool NavItem(const char* a_label, const char* a_count, bool a_selected) = 0;
+		virtual bool Card(const char* a_id, const char* a_title, const char* a_subtitle, const char* a_badge, bool a_selected,
+			bool a_accent, bool a_dimmed) = 0;
+		virtual bool RadioButton(const char* a_label, bool a_active) = 0;
+		virtual bool InputTextWithHint(const char* a_id, const char* a_hint, char* a_buf, std::size_t a_size) = 0;
+		virtual bool SliderInt(const char* a_label, int* a_v, int a_min, int a_max) = 0;
+		virtual bool SliderFloat(const char* a_label, float* a_v, float a_min, float a_max, const char* a_fmt) = 0;
 	};
 
 	// The bestiary content, drawn into whatever window the backend provides.
 	void DrawBestiary(Ui& a_ui);
+	// One-line status for the window header ("12 entries, 3 on display").
+	std::string HeaderStatus();
 
 	// Control, usable from any thread.
-	void Install();             // after kDataLoaded: Menu Framework if present, else our overlay
+	void Install();  // after kDataLoaded: Menu Framework if present, else our overlay
 	void Open();
 	void Close();
 	void Toggle();
 	[[nodiscard]] bool IsOpen();
 	[[nodiscard]] bool UsesMenuFramework();
 
-	// Hotkey capture from the settings tab: the input sink hands the next key press here.
+	// Hotkey capture from the settings tab. Keys come from the game's input events (own window) or, where
+	// those are swallowed (SKSE Menu Framework), from polling the keyboard while the settings are drawn.
 	[[nodiscard]] bool IsCapturingKey();
 	void               DeliverCapturedKey(std::uint32_t a_scanCode);
 

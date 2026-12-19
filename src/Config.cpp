@@ -104,7 +104,7 @@ namespace SoulCollector
 		bestiaryKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iBestiaryKey", static_cast<int>(bestiaryKey), file.c_str()));
 		orderKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iOrderKey", static_cast<int>(orderKey), file.c_str()));
 		dismissKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iDismissKey", static_cast<int>(dismissKey), file.c_str()));
-		maxExhibits = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Bestiary", L"iMaxExhibits", maxExhibits, file.c_str())), 1, 20);
+		maxExhibits = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Bestiary", L"iMaxExhibits", maxExhibits, file.c_str())), 1, 50);
 		exhibitRadius = ReadFloat(file, L"Bestiary", L"fExhibitRadius", exhibitRadius);
 		uiScale = std::clamp(ReadFloat(file, L"Bestiary", L"fUIScale", uiScale), 0.5f, 3.0f);
 		{

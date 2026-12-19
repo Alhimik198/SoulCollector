@@ -25,7 +25,7 @@ namespace SoulCollector
 		std::uint32_t bestiaryKey{ 0x30 };  // DIK_B
 		std::uint32_t orderKey{ 0 };
 		std::uint32_t dismissKey{ 0 };
-		int           maxExhibits{ 5 };
+		int           maxExhibits{ 10 };
 		float         exhibitRadius{ 200.0f };
 		std::string   language{ "en" };
 		float         uiScale{ 1.0f };
