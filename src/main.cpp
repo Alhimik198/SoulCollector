@@ -2,7 +2,10 @@
 #include "Config.h"
 #include "Recipe.h"
 #include "SoulStore.h"
-#include "Projection.h"
+#include "Summons.h"
+#include "Bestiary.h"
+#include "Lang.h"
+#include "UI/Ui.h"
 
 namespace
 {
@@ -36,8 +39,8 @@ namespace
 			if (!a_event || !a_event->target || a_event->trapper != RE::PlayerCharacter::GetSingleton()) {
 				return Ctl::kContinue;
 			}
-			if (SoulCollector::Projection::Get().IsProjection(a_event->target)) {
-				return Ctl::kContinue;  // a memory has no soul to take
+			if (SoulCollector::Summons::Get().IsSummon(a_event->target)) {
+				return Ctl::kContinue;  // a summoned soul has no soul to take
 			}
 			const auto& cfg = SoulCollector::Config::Get();
 			auto recipe = SoulCollector::SoulRecipe::Capture(a_event->target);
@@ -54,6 +57,7 @@ namespace
 			if (cfg.logRecipes) {
 				logger::info("Recipe: {}", recipe->ToJson().dump());
 			}
+			SoulCollector::Bestiary::Get().Record(*recipe);
 			SoulCollector::SoulStore::Get().OnSoulTrapped(std::move(*recipe));
 			return Ctl::kContinue;
 		}
@@ -83,7 +87,7 @@ namespace
 		}
 	};
 
-	// Projection hotkey: in the inventory it uses the highlighted gem, elsewhere the newest captured soul.
+	// Hotkeys: gem call (in the inventory: the highlighted gem, elsewhere the newest soul), bestiary, orders.
 	class InputSink : public RE::BSTEventSink<RE::InputEvent*>
 	{
 	public:
@@ -95,13 +99,42 @@ namespace
 
 		RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_event, RE::BSTEventSource<RE::InputEvent*>*) override
 		{
+			namespace UI = SoulCollector::UI;
+			const auto& cfg = SoulCollector::Config::Get();
 			for (auto* e = a_event ? *a_event : nullptr; e; e = e->next) {
 				auto* button = e->AsButtonEvent();
-				if (!button || !button->IsDown() || e->GetDevice() != RE::INPUT_DEVICE::kKeyboard ||
-					button->GetIDCode() != SoulCollector::Config::Get().projectionKey) {
+				if (!button || !button->IsDown() || e->GetDevice() != RE::INPUT_DEVICE::kKeyboard) {
 					continue;
 				}
-				SKSE::GetTaskInterface()->AddTask([]() { Trigger(); });
+				const auto key = button->GetIDCode();
+				if (UI::IsCapturingKey()) {
+					UI::DeliverCapturedKey(key);
+					continue;
+				}
+				if (UI::IsOpen()) {
+					// Our own window: Escape or the bestiary key closes it, unless the user is typing.
+					if (!UI::UsesMenuFramework() && !UI::OverlayHost::WantsTextInput() && (key == 0x01 || key == cfg.bestiaryKey)) {
+						UI::Close();
+					}
+					continue;
+				}
+				if (key == 0) {
+					continue;
+				}
+				if (key == cfg.bestiaryKey) {
+					SKSE::GetTaskInterface()->AddTask([]() {
+						auto* ui = RE::UI::GetSingleton();
+						if (ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::Console::MENU_NAME)) {
+							SoulCollector::UI::Open();
+						}
+					});
+				} else if (key == cfg.projectionKey) {
+					SKSE::GetTaskInterface()->AddTask([]() { Trigger(); });
+				} else if (key == cfg.orderKey) {
+					SKSE::GetTaskInterface()->AddTask([]() { SoulCollector::Summons::Get().ToggleInSight(); });
+				} else if (key == cfg.dismissKey) {
+					SKSE::GetTaskInterface()->AddTask([]() { SoulCollector::Summons::Get().DismissAll(); });
+				}
 			}
 			return RE::BSEventNotifyControl::kContinue;
 		}
@@ -127,11 +160,11 @@ namespace
 			} else {
 				recipe = SoulCollector::SoulStore::Get().LastInInventory();
 				if (!recipe) {
-					RE::SendHUDMessage::ShowHUDMessage("You carry no captured souls.");
+					RE::SendHUDMessage::ShowHUDMessage(SoulCollector::Lang::T("You carry no captured souls."));
 					return;
 				}
 			}
-			SoulCollector::Projection::Get().Show(*recipe);
+			SoulCollector::Summons::Get().CallFromGem(*recipe);
 		}
 	};
 
@@ -145,8 +178,8 @@ namespace
 			if (ui && ui->GameIsPaused()) {
 				return;
 			}
-			SoulCollector::Projection::Get().Tick(a_delta);
-			SoulCollector::Projection::Get().TickCooldowns(a_delta);
+			SoulCollector::Summons::Get().Tick(a_delta);
+			SoulCollector::Summons::Get().TickCooldowns(a_delta);
 			static float sinceSweep = 0.0f;
 			if ((sinceSweep += a_delta) >= 2.0f) {
 				sinceSweep = 0.0f;
@@ -162,21 +195,17 @@ namespace
 		}
 	};
 
-	constexpr std::uint32_t kAllyRecord = 'SUMN';
-	RE::FormID              g_leftoverAlly = 0;
-
 	void OnSave(SKSE::SerializationInterface* a_intfc)
 	{
 		SoulCollector::SoulStore::Get().OnSave(a_intfc);
-		const RE::FormID ally = SoulCollector::Projection::Get().IsAlly() ? SoulCollector::Projection::Get().CurrentFormID() : 0;
-		if (ally && a_intfc->OpenRecord(kAllyRecord, 1)) {
-			a_intfc->WriteRecordData(ally);
-		}
+		SoulCollector::Bestiary::Get().OnSave(a_intfc);
+		SoulCollector::Summons::Get().OnSave(a_intfc);
 	}
 	void OnRevert(SKSE::SerializationInterface*)
 	{
-		SoulCollector::Projection::Get().Clear();
+		SoulCollector::Summons::Get().OnRevert();
 		SoulCollector::SoulStore::Get().OnRevert();
+		SoulCollector::Bestiary::Get().OnRevert();
 	}
 	void OnLoad(SKSE::SerializationInterface* a_intfc)
 	{
@@ -184,11 +213,10 @@ namespace
 		while (a_intfc->GetNextRecordInfo(type, version, length)) {
 			if (type == SoulCollector::SoulStore::kRecordType) {
 				SoulCollector::SoulStore::Get().OnLoad(a_intfc, version, length);
-			} else if (type == kAllyRecord) {
-				RE::FormID id = 0;
-				if (a_intfc->ReadRecordData(id) && a_intfc->ResolveFormID(id, id)) {
-					g_leftoverAlly = id;
-				}
+			} else if (type == SoulCollector::Bestiary::kRecordType) {
+				SoulCollector::Bestiary::Get().OnLoad(a_intfc, version);
+			} else if (type == SoulCollector::Summons::kRecordType) {
+				SoulCollector::Summons::Get().OnLoad(a_intfc, version);
 			}
 		}
 	}
@@ -197,10 +225,10 @@ namespace
 	{
 		if (a_msg && (a_msg->type == SKSE::MessagingInterface::kPostLoadGame || a_msg->type == SKSE::MessagingInterface::kNewGame)) {
 			SoulCollector::SoulStore::Get().OnGameLoaded();
-			SoulCollector::Projection::RemoveLeftover(std::exchange(g_leftoverAlly, 0));
+			SoulCollector::Summons::Get().OnGameLoaded();
 		}
-		if (a_msg && a_msg->type == SKSE::MessagingInterface::kSaveGame && !SoulCollector::Projection::Get().IsAlly()) {
-			SoulCollector::Projection::Get().Clear();  // never bake a memory into the save; an ally is noted in the co-save
+		if (a_msg && a_msg->type == SKSE::MessagingInterface::kSaveGame) {
+			SoulCollector::Summons::Get().ClearMemories();  // memories never go into a save; allies and exhibits do
 		}
 		if (a_msg && a_msg->type == SKSE::MessagingInterface::kDataLoaded) {
 			if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
@@ -215,6 +243,7 @@ namespace
 			} else {
 				logger::error("SoulsTrapped event source not found");
 			}
+			SoulCollector::UI::Install();
 		}
 	}
 }
@@ -225,6 +254,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	InitializeLog();
 	logger::info("Soul Collector {} loading (game {})", SC_VERSION_STRING, a_skse->RuntimeVersion().string());
 	SoulCollector::Config::Get().Load();
+	SoulCollector::Lang::SetLanguage(SoulCollector::Config::Get().language);
+	SKSE::AllocTrampoline(64);  // own bestiary window: Renderer::End call hook
 	SKSE::GetMessagingInterface()->RegisterListener(MessageHandler);
 	PlayerUpdateHook::Install();
 	auto* ser = SKSE::GetSerializationInterface();

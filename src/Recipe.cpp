@@ -76,6 +76,48 @@ namespace SoulCollector
 			return static_cast<std::uint32_t>(RE::SOUL_LEVEL::kPetty);
 		}
 
+		// Bestiary collection from race keywords and, for people and beasts, the factions they belonged to.
+		void Classify(RE::Actor* a_actor, const RE::TESRace* a_race, SoulRecipe& a_r)
+		{
+			auto has = [&](const char* a_kw) { return a_race && a_race->HasKeywordString(a_kw); };
+			auto inFaction = [&](RE::FormID a_id) {
+				auto* f = RE::TESForm::LookupByID<RE::TESFaction>(a_id);
+				return f && a_actor->IsInFaction(f);
+			};
+			if (has("ActorTypeDragon")) {
+				a_r.category = "dragons";
+			} else if (has("ActorTypeDaedra")) {
+				a_r.category = "daedra";
+			} else if (has("ActorTypeDwarven")) {
+				a_r.category = "dwarven";
+			} else if (has("ActorTypeUndead") && !a_r.isNPC) {
+				a_r.category = "undead";
+			} else if (a_r.isNPC) {
+				a_r.category = "people";
+				struct G { RE::FormID id; const char* group; };
+				static constexpr G kGroups[] = {
+					{ 0x027242, "vampires" }, { 0x01BCC0, "bandits" }, { 0x043599, "forsworn" },
+					{ 0x039F26, "thalmor" }, { 0x034B74, "necromancers" }, { 0x026724, "warlocks" },
+					{ 0x0AA0A4, "silverhand" }, { 0x02BF9A, "imperials" }, { 0x02BF9B, "stormcloaks" },
+				};
+				for (const auto& g : kGroups) {
+					if (inFaction(g.id)) {
+						a_r.group = g.group;
+						break;
+					}
+				}
+				if (a_r.group.empty()) {
+					a_r.group = a_actor->IsGuard() ? "guards" : "townsfolk";
+				}
+			} else if (has("ActorTypeAnimal")) {
+				a_r.category = inFaction(0x02E893) || inFaction(0x03E093) ? "predators" : "animals";
+			} else if (has("ActorTypeUndead")) {
+				a_r.category = "undead";
+			} else {
+				a_r.category = "other";
+			}
+		}
+
 		nlohmann::json KeyJson(const FormKey& a_key)
 		{
 			if (a_key.Empty()) {
@@ -179,6 +221,11 @@ namespace SoulCollector
 		r.race = FormKey::Of(race);
 		r.isNPC = race && race->HasKeywordString("ActorTypeNPC");
 		r.scale = a_target->GetScale();
+		if (race && race->GetName()) {
+			r.raceName = race->GetName();
+		}
+		r.unique = r.isNPC && base->IsUnique();
+		Classify(a_target, race, r);
 		// NPC souls are black: GetSoulSize reports none for them, the game stores them as grand.
 		r.blackSoul = r.isNPC;
 		r.soulLevel = r.isNPC ? static_cast<std::uint32_t>(RE::SOUL_LEVEL::kGrand) : CreatureSoulLevel(a_target);
@@ -244,6 +291,10 @@ namespace SoulCollector
 		j["face"] = KeyJson(faceNPC);
 		j["race"] = KeyJson(race);
 		j["npc"] = isNPC;
+		j["raceName"] = raceName;
+		j["unique"] = unique;
+		j["category"] = category;
+		j["group"] = group;
 		j["female"] = female;
 		j["scale"] = scale;
 		j["worn"] = KeysJson(worn);
@@ -274,6 +325,10 @@ namespace SoulCollector
 		r.faceNPC = KeyFromJson(a_json.value("face", nlohmann::json()));
 		r.race = KeyFromJson(a_json.value("race", nlohmann::json()));
 		r.isNPC = a_json.value("npc", false);
+		r.raceName = a_json.value("raceName", "");
+		r.unique = a_json.value("unique", false);
+		r.category = a_json.value("category", r.isNPC ? "people" : "other");
+		r.group = a_json.value("group", "");
 		r.female = a_json.value("female", false);
 		r.scale = a_json.value("scale", 1.0f);
 		r.worn = KeysFromJson(a_json.value("worn", nlohmann::json()));

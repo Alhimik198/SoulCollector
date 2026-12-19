@@ -21,7 +21,17 @@ namespace SoulCollector
 		float statMultiplier{ 1.0f };
 		float maxAllyScale{ 1.5f };
 
+		// [Bestiary] and hotkeys; a key of 0 means the action has no hotkey.
+		std::uint32_t bestiaryKey{ 0x30 };  // DIK_B
+		std::uint32_t orderKey{ 0 };
+		std::uint32_t dismissKey{ 0 };
+		int           maxExhibits{ 5 };
+		float         exhibitRadius{ 200.0f };
+		std::string   language{ "en" };
+		float         uiScale{ 1.0f };
+
 		static Config& Get();
 		void           Load();
+		void           Save() const;  // writes the settings editable in the menu back to the INI
 	};
 }

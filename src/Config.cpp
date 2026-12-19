@@ -36,6 +36,29 @@ namespace SoulCollector
 		}
 	}
 
+	namespace
+	{
+		void WriteValue(const std::wstring& a_file, const wchar_t* a_sec, const wchar_t* a_key, const std::string& a_value)
+		{
+			const std::wstring w(a_value.begin(), a_value.end());
+			WritePrivateProfileStringW(a_sec, a_key, w.c_str(), a_file.c_str());
+		}
+	}
+
+	void Config::Save() const
+	{
+		const auto file = IniPath().wstring();
+		WriteValue(file, L"Projection", L"iHotkey", std::to_string(projectionKey));
+		WriteValue(file, L"Bestiary", L"iBestiaryKey", std::to_string(bestiaryKey));
+		WriteValue(file, L"Bestiary", L"iOrderKey", std::to_string(orderKey));
+		WriteValue(file, L"Bestiary", L"iDismissKey", std::to_string(dismissKey));
+		WriteValue(file, L"Bestiary", L"iMaxExhibits", std::to_string(maxExhibits));
+		WriteValue(file, L"Bestiary", L"sLanguage", language);
+		WriteValue(file, L"Ally", L"bEnableAlly", enableAlly ? "1" : "0");
+		WriteValue(file, L"Ally", L"fDuration", std::format("{:g}", allyDuration));
+		WriteValue(file, L"Ally", L"fCooldown", std::format("{:g}", allyCooldown));
+	}
+
 	Config& Config::Get()
 	{
 		static Config cfg;
@@ -78,8 +101,24 @@ namespace SoulCollector
 		maxAllyScale = ReadFloat(file, L"Ally", L"fMaxAllyScale", maxAllyScale);
 		allyDuration = ReadFloat(file, L"Ally", L"fDuration", allyDuration);
 		allyCooldown = ReadFloat(file, L"Ally", L"fCooldown", allyCooldown);
+		bestiaryKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iBestiaryKey", static_cast<int>(bestiaryKey), file.c_str()));
+		orderKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iOrderKey", static_cast<int>(orderKey), file.c_str()));
+		dismissKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iDismissKey", static_cast<int>(dismissKey), file.c_str()));
+		maxExhibits = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Bestiary", L"iMaxExhibits", maxExhibits, file.c_str())), 1, 20);
+		exhibitRadius = ReadFloat(file, L"Bestiary", L"fExhibitRadius", exhibitRadius);
+		uiScale = std::clamp(ReadFloat(file, L"Bestiary", L"fUIScale", uiScale), 0.5f, 3.0f);
+		{
+			wchar_t buf[16]{};
+			GetPrivateProfileStringW(L"Bestiary", L"sLanguage", L"en", buf, 16, file.c_str());
+			language.clear();
+			for (const wchar_t* c = buf; *c; ++c) {
+				language.push_back(static_cast<char>(*c));
+			}
+		}
 		logger::info("Config: NPCs={} creatures={} logRecipes={} ally={} statMult={} maxAllyScale={} allyDuration={}s cooldown={}s",
 			captureNPCs, captureCreatures, logRecipes, enableAlly, statMultiplier, maxAllyScale, allyDuration, allyCooldown);
+		logger::info("Config: bestiary key={} order key={} dismiss key={} max exhibits={} language={}", bestiaryKey, orderKey,
+			dismissKey, maxExhibits, language);
 		logger::info("Config: projection key={} duration={}s distance={} shader={}|{:06X}", projectionKey, projectionDuration,
 			projectionDistance, projectionShader.plugin, projectionShader.localID);
 	}

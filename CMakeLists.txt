@@ -30,6 +30,18 @@ get_target_property(COMMONLIB_SRC_DIR CommonLibSSE SOURCE_DIR)
 include(${COMMONLIB_SRC_DIR}/cmake/CommonLibSSE.cmake)
 
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp")
+
+# Vendored Dear ImGui (MIT) for the own bestiary window. Built as namespace SCImGui so it cannot clash with the
+# ImGui wrappers that SKSEMenuFramework.h defines inline; these files skip the precompiled header.
+set(SC_IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/imgui)
+set(SC_IMGUI_SOURCES
+    ${SC_IMGUI_DIR}/imgui.cpp ${SC_IMGUI_DIR}/imgui_draw.cpp ${SC_IMGUI_DIR}/imgui_tables.cpp
+    ${SC_IMGUI_DIR}/imgui_widgets.cpp ${SC_IMGUI_DIR}/imgui_impl_dx11.cpp ${SC_IMGUI_DIR}/imgui_impl_win32.cpp)
+set(SC_IMGUI_USERS ${SC_IMGUI_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/src/UI/OverlayHost.cpp)
+set_source_files_properties(${SC_IMGUI_USERS} PROPERTIES
+    COMPILE_DEFINITIONS "ImGui=SCImGui"
+    SKIP_PRECOMPILE_HEADERS ON)
+list(APPEND SOURCES ${SC_IMGUI_SOURCES})
 file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS "include/*.h")
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.rc.in ${CMAKE_CURRENT_BINARY_DIR}/version.rc @ONLY)
@@ -50,8 +62,9 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX
 if(MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE /utf-8)
 endif()
-target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(${PROJECT_NAME} PRIVATE spdlog::spdlog nlohmann_json::nlohmann_json)
+target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${SC_IMGUI_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/extern/SKSEMenuFramework)
+target_link_libraries(${PROJECT_NAME} PRIVATE spdlog::spdlog nlohmann_json::nlohmann_json d3d11.lib)
 
 # Deploy: one DLL runs on SE 1.5.97 and AE 1.6.x. The ini is copied only if missing.
 set(SC_DEPLOY_DIR "$ENV{SC_DEPLOY_DIR}" CACHE PATH "SE SKSE/Plugins folder (empty = none)")

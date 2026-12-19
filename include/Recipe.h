@@ -31,6 +31,10 @@ namespace SoulCollector
 		bool          isNPC{ false };
 		bool          female{ false };
 		float         scale{ 1.0f };
+		std::string   raceName;
+		bool          unique{ false };   // unique NPC record (named character)
+		std::string   category;          // bestiary collection: animals, predators, undead, daedra, dragons, dwarven, people, other
+		std::string   group;             // people: faction group (bandits, thalmor...)
 		std::vector<FormKey> worn;     // armor and clothing that was worn
 		FormKey       rightHand;
 		FormKey       leftHand;
