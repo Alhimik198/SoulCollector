@@ -506,7 +506,7 @@ namespace SoulCollector::UI
 			auto& cfg = Config::Get();
 			bool  changed = false;
 
-			a_ui.BeginSection(T("Language"));
+			a_ui.BeginSection(T("Interface"));
 			if (a_ui.RadioButton("English", !Lang::IsRussian())) {
 				cfg.language = "en";
 				Lang::SetLanguage("en");
@@ -518,70 +518,7 @@ namespace SoulCollector::UI
 				Lang::SetLanguage("ru");
 				changed = true;
 			}
-			a_ui.EndSection();
-			a_ui.Spacing();
-			a_ui.BeginSection(T("Hotkeys"));
-			a_ui.Hint(T("Click a key cap and press the new key. A removed key means that action has no hotkey."));
-			a_ui.Spacing();
-			HotkeyRow(a_ui, a_s, "Open the bestiary", "Opens this window.", CaptureTarget::kBestiary);
-			HotkeyRow(a_ui, a_s, "Call the soul from a gem", "In the inventory: calls the highlighted named soul gem. Anywhere else: the soul you caught last.", CaptureTarget::kGem);
-			HotkeyRow(a_ui, a_s, "Order the exhibit in sight", "Look at an exhibit and press: it switches between standing still and following you.", CaptureTarget::kOrder);
-			HotkeyRow(a_ui, a_s, "Dismiss everyone", "Removes every exhibit, memory and ally at once.", CaptureTarget::kDismiss);
-			a_ui.EndSection();
-			a_ui.Spacing();
-
-			a_ui.BeginSection(T("What a soul gem calls"));
-			if (a_ui.RadioButton(T("Spectral ally"), cfg.enableAlly)) {
-				cfg.enableAlly = true;
-				changed = true;
-			}
-			a_ui.Tooltip(T("A real copy of the soul that follows you and fights. Its health equals your maximum health; everything else is the soul's own."));
-			a_ui.SameLine();
-			if (a_ui.RadioButton(T("Memory projection"), !cfg.enableAlly)) {
-				cfg.enableAlly = false;
-				changed = true;
-			}
-			a_ui.Tooltip(T("A frozen ghost of the soul that stands in front of you for a short while. It cannot fight."));
-			a_ui.SetNextItemWidth(260.0f);
-			changed |= a_ui.SliderFloat(T("Ally stays (seconds)"), &cfg.allyDuration, 0.0f, 900.0f, cfg.allyDuration <= 0.0f ? T("until dismissed") : "%.0f");
-			a_ui.Tooltip(T("After this time the ally leaves and its gem shatters. Drag fully left: it stays until it falls or you dismiss it."));
-			a_ui.SetNextItemWidth(260.0f);
-			changed |= a_ui.SliderFloat(T("Rest before next call (seconds)"), &cfg.allyCooldown, 0.0f, 600.0f, "%.0f");
-			a_ui.Tooltip(T("How long the same soul rests after it leaves or falls before its gem can call it again."));
-			a_ui.Spacing();
-			a_ui.Text(T("What keeps the ally here"));
-			if (a_ui.RadioButton(T("Soul link"), cfg.allyUpkeep != "magicka")) {
-				cfg.allyUpkeep = "link";
-				changed = true;
-			}
-			a_ui.Tooltip(T("Costs nothing, but every blow the ally takes hurts you too. A blow that would kill you hits only the ally and destroys it. Whenever the ally leaves, its soul gem shatters."));
-			a_ui.SameLine();
-			if (a_ui.RadioButton(T("Magicka"), cfg.allyUpkeep == "magicka")) {
-				cfg.allyUpkeep = "magicka";
-				changed = true;
-			}
-			a_ui.Tooltip(T("Drains your magicka every second. When you run dry the ally is destroyed and its soul gem shatters."));
-			if (cfg.allyUpkeep == "magicka") {
-				a_ui.SetNextItemWidth(260.0f);
-				changed |= a_ui.SliderFloat(T("Magicka per second"), &cfg.allyMagickaPerSecond, 0.0f, 50.0f, "%.1f");
-			}
-			a_ui.EndSection();
-			a_ui.Spacing();
-
-			a_ui.BeginSection(T("Exhibits"));
-			a_ui.SetNextItemWidth(260.0f);
-			changed |= a_ui.SliderInt(T("Exhibits at once"), &cfg.maxExhibits, 1, 50);
-			a_ui.Tooltip(T("How many exhibits can stand around you at the same time. Many actors at once cost frame rate."));
-			a_ui.Hint(T("One of each kind. They stand in rings around you, eight per ring."));
-			a_ui.EndSection();
-			a_ui.Spacing();
-
-			a_ui.SetNextItemWidth(260.0f);
-			changed |= a_ui.SliderInt(T("Hall of Souls places"), &cfg.maxHall, 1, 500);
-			a_ui.Tooltip(T("How many exhibits can be pinned in place across the world."));
 			if (g_hasFramework) {
-				a_ui.Spacing();
-				a_ui.BeginSection(T("Window"));
 				if (a_ui.RadioButton(T("Styled window"), cfg.windowMode != "framework")) {
 					cfg.windowMode = "own";
 					changed = true;
@@ -593,8 +530,55 @@ namespace SoulCollector::UI
 					changed = true;
 				}
 				a_ui.Tooltip(T("The bestiary key opens a window drawn by SKSE Menu Framework, in its theme. The bestiary is in the framework's menu either way."));
-				a_ui.EndSection();
 			}
+			a_ui.EndSection();
+			a_ui.Spacing();
+
+			a_ui.BeginSection(T("Hotkeys"));
+			a_ui.Hint(T("Click a key cap and press the new key. A removed key means that action has no hotkey."));
+			a_ui.Spacing();
+			HotkeyRow(a_ui, a_s, "Open the bestiary", "Opens this window.", CaptureTarget::kBestiary);
+			HotkeyRow(a_ui, a_s, "Call the ally from a gem", "In the inventory: calls the soul of the highlighted named soul gem. Anywhere else: the soul you caught last.", CaptureTarget::kGem);
+			HotkeyRow(a_ui, a_s, "Order the one in sight", "Look at a soul you called and press. Ally: follow / wait here. Exhibit: stand / follow. Hall of Souls: stand / wander.", CaptureTarget::kOrder);
+			HotkeyRow(a_ui, a_s, "Dismiss everyone", "Sends away every exhibit and ally around you (not the Hall of Souls). An ally's soul gem shatters when it leaves.", CaptureTarget::kDismiss);
+			a_ui.EndSection();
+			a_ui.Spacing();
+
+			a_ui.BeginSection(T("Ally from a soul gem"));
+			a_ui.Hint(T("A named soul gem calls its soul as an ally that fights for you with its own health and skills. A gem gives one call: when the ally leaves, for any reason, the gem shatters."));
+			a_ui.Spacing();
+			a_ui.Text(T("What keeps the ally here"));
+			if (a_ui.RadioButton(T("Soul link"), cfg.allyUpkeep != "magicka")) {
+				cfg.allyUpkeep = "link";
+				changed = true;
+			}
+			a_ui.Tooltip(T("Costs nothing, but every blow the ally takes hurts you too. A blow that would kill you hits only the ally and destroys it."));
+			a_ui.SameLine();
+			if (a_ui.RadioButton(T("Magicka"), cfg.allyUpkeep == "magicka")) {
+				cfg.allyUpkeep = "magicka";
+				changed = true;
+			}
+			a_ui.Tooltip(T("Drains your magicka every second. When you run dry the ally is destroyed."));
+			if (cfg.allyUpkeep == "magicka") {
+				a_ui.SetNextItemWidth(260.0f);
+				changed |= a_ui.SliderFloat(T("Magicka per second"), &cfg.allyMagickaPerSecond, 0.0f, 50.0f, "%.1f");
+			}
+			a_ui.SetNextItemWidth(260.0f);
+			changed |= a_ui.SliderFloat(T("Ally stays (seconds)"), &cfg.allyDuration, 0.0f, 900.0f, cfg.allyDuration <= 0.0f ? T("until dismissed") : "%.0f");
+			a_ui.Tooltip(T("After this time the ally leaves. Drag fully left: it stays until it falls or you dismiss it."));
+			a_ui.EndSection();
+			a_ui.Spacing();
+
+			a_ui.BeginSection(T("Bestiary exhibits"));
+			a_ui.Hint(T("Free, need no gem, never fight. Summoned from the bestiary, one of each kind; they stand in rings around you, eight per ring."));
+			a_ui.Spacing();
+			a_ui.SetNextItemWidth(260.0f);
+			changed |= a_ui.SliderInt(T("Exhibits at once"), &cfg.maxExhibits, 1, 50);
+			a_ui.Tooltip(T("How many exhibits can stand around you at the same time. Many actors at once cost frame rate."));
+			a_ui.SetNextItemWidth(260.0f);
+			changed |= a_ui.SliderInt(T("Hall of Souls places"), &cfg.maxHall, 1, 500);
+			a_ui.Tooltip(T("How many exhibits can be pinned in place across the world."));
+			a_ui.EndSection();
 
 			if (changed) {
 				cfg.Save();

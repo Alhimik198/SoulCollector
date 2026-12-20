@@ -323,8 +323,12 @@ namespace SoulCollector
 		const auto& cfg = Config::Get();
 		const bool  ally = cfg.enableAlly;
 		if (ally) {
-			if (auto it = cooldowns_.find(a_recipe.name); it != cooldowns_.end()) {
-				Notify(std::format("{} {} ({:.0f} s).", a_recipe.name, Lang::T("is resting"), it->second));
+			// The gem stays in the inventory while its ally is out: it gives one call, not two.
+			if (std::ranges::any_of(slots_, [&](const Slot& s) {
+					return s.kind == SummonKind::kAlly && s.handle && s.recipe.name == a_recipe.name &&
+				           s.recipe.trappedFormID == a_recipe.trappedFormID && s.recipe.gameDaysPassed == a_recipe.gameDaysPassed;
+				})) {
+				Notify(std::format("{}: {}", a_recipe.name, Lang::T("already answers your call.")));
 				return;
 			}
 		} else {
@@ -348,7 +352,6 @@ namespace SoulCollector
 		Setup(actor, slot);
 		Apply(actor, slot);
 		if (ally) {
-			cooldowns_[a_recipe.name] = cfg.allyCooldown + (cfg.allyDuration > 0.0f ? cfg.allyDuration : 0.0f);
 			Notify(cfg.allyDuration > 0.0f ? std::format("{}: {} {:.0f} s.", a_recipe.name, Lang::T("answers your call for"), cfg.allyDuration) :
 			                                 std::format("{}: {}", a_recipe.name, Lang::T("answers your call.")));
 		}
@@ -512,9 +515,6 @@ namespace SoulCollector
 		if (auto ref = a_slot.handle.get()) {
 			std::unique_lock l{ g_frozenLock };
 			g_frozen.erase(ref->GetFormID());
-		}
-		if (a_slot.kind == SummonKind::kAlly) {
-			cooldowns_[a_slot.recipe.name] = Config::Get().allyCooldown;
 		}
 		if (auto ref = a_slot.handle.get()) {
 			ref->Disable();

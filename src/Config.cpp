@@ -58,7 +58,6 @@ namespace SoulCollector
 		WriteValue(file, L"Bestiary", L"iMaxHall", std::to_string(maxHall));
 		WriteValue(file, L"Ally", L"bEnableAlly", enableAlly ? "1" : "0");
 		WriteValue(file, L"Ally", L"fDuration", std::format("{:g}", allyDuration));
-		WriteValue(file, L"Ally", L"fCooldown", std::format("{:g}", allyCooldown));
 		WriteValue(file, L"Ally", L"sUpkeep", allyUpkeep);
 		WriteValue(file, L"Ally", L"fMagickaPerSecond", std::format("{:g}", allyMagickaPerSecond));
 	}
@@ -104,7 +103,6 @@ namespace SoulCollector
 		statMultiplier = ReadFloat(file, L"Ally", L"fStatMultiplier", statMultiplier);
 		maxAllyScale = ReadFloat(file, L"Ally", L"fMaxAllyScale", maxAllyScale);
 		allyDuration = std::max(0.0f, ReadFloat(file, L"Ally", L"fDuration", allyDuration));
-		allyCooldown = ReadFloat(file, L"Ally", L"fCooldown", allyCooldown);
 		bestiaryKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iBestiaryKey", static_cast<int>(bestiaryKey), file.c_str()));
 		orderKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iOrderKey", static_cast<int>(orderKey), file.c_str()));
 		dismissKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iDismissKey", static_cast<int>(dismissKey), file.c_str()));
