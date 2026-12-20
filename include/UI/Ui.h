@@ -92,5 +92,7 @@ namespace SoulCollector::UI
 		void SetOpen(bool a_open);
 		bool IsOpen();
 		bool WantsTextInput();
+		void Arrange(RE::FormID a_id);  // 0 = back to the window
+		RE::FormID Arranging();
 	}
 }

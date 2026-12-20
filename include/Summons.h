@@ -67,6 +67,8 @@ namespace SoulCollector
 		void SetBehavior(RE::FormID a_id, Behavior a_behavior);
 		void SetPose(RE::FormID a_id, int a_pose);
 		void SetAggressive(RE::FormID a_id, bool a_aggressive);
+		void Place(RE::FormID a_id, const RE::NiPoint3& a_pos, float a_yaw, bool a_commit);  // manipulator; commit re-anchors a hall piece
+		void FaceMe(RE::FormID a_id);
 		void Pin(RE::FormID a_id);                       // exhibit -> Hall of Souls, stays where it stands
 		void ToggleInSight();                            // the summon under the crosshair: its main two behaviors
 		void Dismiss(RE::FormID a_id);

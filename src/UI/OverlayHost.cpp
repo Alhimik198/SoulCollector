@@ -3,6 +3,7 @@
 // clash with the ImGui wrappers in SKSEMenuFramework.h, and they skip the precompiled header.
 #include "PCH.h"
 #include "UI/Ui.h"
+#include "Summons.h"
 #include "Config.h"
 #include "Lang.h"
 
@@ -486,6 +487,283 @@ namespace SoulCollector::UI::OverlayHost
 			return true;
 		}
 
+
+		// ---- Manipulator: move / turn an exhibit with handles drawn over the world (after Krypton's transform gizmo) ----
+		std::atomic<RE::FormID> g_arrange{ 0 };
+
+		struct Gizmo
+		{
+			enum class Mode { kMove, kRotate };
+			enum class Handle { kNone, kX, kY, kZ, kPlane, kFree, kRing };
+			Mode         mode{ Mode::kMove };
+			Handle       hot{ Handle::kNone };
+			Handle       active{ Handle::kNone };
+			bool         dragging{ false };
+			RE::FormID   target{ 0 };
+			ImVec2       startMouse{};
+			ImVec2       axis2D{}, bx2D{}, by2D{};
+			RE::NiPoint3 axisW{}, camRight{}, camUp{};
+			RE::NiPoint3 startPos{}, pos{};
+			float        startYaw{ 0.0f }, yaw{ 0.0f }, arm{ 60.0f }, pxPerUnit{ 2.0f }, prevAngle{ 0.0f }, accum{ 0.0f };
+			ImVec2       origin2D{};
+			std::atomic<bool> pending{ false };
+		} g_gizmo;
+
+		bool Project(RE::NiCamera* a_cam, const RE::NiPoint3& a_pt, const ImVec2& a_size, ImVec2& a_out)
+		{
+			float x = 0, y = 0, z = 0;
+			if (!a_cam || !RE::NiCamera::WorldPtToScreenPt3(a_cam->GetRuntimeData().worldToCam, a_cam->GetRuntimeData2().port, a_pt, x, y, z, 1e-5f) ||
+				z <= 0.0f) {
+				return false;
+			}
+			a_out = ImVec2(x * a_size.x, (1.0f - y) * a_size.y);
+			return true;
+		}
+
+		float SegDist(const ImVec2& p, const ImVec2& a, const ImVec2& b)
+		{
+			const float dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy;
+			const float t = l < 1e-4f ? 0.0f : std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / l, 0.0f, 1.0f);
+			return std::hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+		}
+
+		void SendPlace(RE::FormID a_id, RE::NiPoint3 a_pos, float a_yaw, bool a_commit)
+		{
+			if (!a_commit && g_gizmo.pending.exchange(true)) {
+				return;  // one move per game frame is plenty
+			}
+			SKSE::GetTaskInterface()->AddTask([a_id, a_pos, a_yaw, a_commit]() {
+				Summons::Get().Place(a_id, a_pos, a_yaw, a_commit);
+				g_gizmo.pending = false;
+			});
+		}
+
+		void DrawGizmo(RE::Actor* a_actor, bool a_canInteract)
+		{
+			auto& g = g_gizmo;
+			auto* cam = RE::Main::WorldRootCamera();
+			const ImGuiIO& io = ImGui::GetIO();
+			const ImVec2 size = io.DisplaySize;
+			if (!g.dragging || g.target != a_actor->GetFormID()) {
+				g.dragging = false;
+				g.target = a_actor->GetFormID();
+				g.pos = a_actor->GetPosition();
+				g.yaw = a_actor->data.angle.z;
+			}
+			const RE::NiPoint3 origin = g.pos + RE::NiPoint3{ 0.0f, 0.0f, 8.0f };
+			ImVec2 o{};
+			if (!cam || !Project(cam, origin, size, o)) {
+				return;
+			}
+			const float camDist = (origin - cam->world.translate).Length();
+			if (!g.dragging) {
+				g.arm = std::clamp(camDist * 0.17f, 12.0f, 220.0f);
+			}
+			const RE::NiPoint3 ax{ 1, 0, 0 }, ay{ 0, 1, 0 }, az{ 0, 0, 1 };
+			auto* dl = ImGui::GetBackgroundDrawList();
+			const ImVec2 mouse = io.MousePos;
+			const bool   down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+			const bool   clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+			const float  fine = (::GetAsyncKeyState(VK_SHIFT) & 0x8000) ? 0.25f : 1.0f;
+			const ImU32  orange = IM_COL32(255, 148, 42, 255);
+
+			if (g.dragging && !down) {
+				SendPlace(g.target, g.pos, g.yaw, true);
+				g.dragging = false;
+				g.active = Gizmo::Handle::kNone;
+			}
+			g.hot = Gizmo::Handle::kNone;
+			std::string label;
+
+			if (g.mode == Gizmo::Mode::kMove) {
+				ImVec2 tx{}, ty{}, tz{}, q0{}, q1{}, q2{}, q3{};
+				const bool okX = Project(cam, origin + ax * g.arm, size, tx), okY = Project(cam, origin + ay * g.arm, size, ty),
+						   okZ = Project(cam, origin + az * g.arm, size, tz);
+				const float p0 = 0.22f * g.arm, p1 = 0.44f * g.arm;
+				const bool okQ = Project(cam, origin + ax * p0 + ay * p0, size, q0) && Project(cam, origin + ax * p1 + ay * p0, size, q1) &&
+				                 Project(cam, origin + ax * p1 + ay * p1, size, q2) && Project(cam, origin + ax * p0 + ay * p1, size, q3);
+				if (!g.dragging && a_canInteract) {
+					auto inQuad = [&](const ImVec2& p) {
+						auto c = [](const ImVec2& a, const ImVec2& b, const ImVec2& q) { return (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x); };
+						const float s1 = c(q0, q1, p), s2 = c(q1, q2, p), s3 = c(q2, q3, p), s4 = c(q3, q0, p);
+						return !((s1 < 0 || s2 < 0 || s3 < 0 || s4 < 0) && (s1 > 0 || s2 > 0 || s3 > 0 || s4 > 0));
+					};
+					if (std::hypot(mouse.x - o.x, mouse.y - o.y) <= 13.0f) {
+						g.hot = Gizmo::Handle::kFree;
+					} else if (okQ && inQuad(mouse)) {
+						g.hot = Gizmo::Handle::kPlane;
+					} else {
+						float best = 12.0f;
+						if (okX && SegDist(mouse, o, tx) < best) { best = SegDist(mouse, o, tx); g.hot = Gizmo::Handle::kX; }
+						if (okY && SegDist(mouse, o, ty) < best) { best = SegDist(mouse, o, ty); g.hot = Gizmo::Handle::kY; }
+						if (okZ && SegDist(mouse, o, tz) < best) { best = SegDist(mouse, o, tz); g.hot = Gizmo::Handle::kZ; }
+					}
+					if (g.hot != Gizmo::Handle::kNone && clicked) {
+						g.dragging = true;
+						g.active = g.hot;
+						g.startMouse = mouse;
+						g.startPos = g.pos;
+						g.startYaw = g.yaw;
+						g.bx2D = okX ? ImVec2(tx.x - o.x, tx.y - o.y) : ImVec2(1, 0);
+						g.by2D = okY ? ImVec2(ty.x - o.x, ty.y - o.y) : ImVec2(0, -1);
+						if (g.active == Gizmo::Handle::kX) { g.axisW = ax; g.axis2D = g.bx2D; }
+						if (g.active == Gizmo::Handle::kY) { g.axisW = ay; g.axis2D = g.by2D; }
+						if (g.active == Gizmo::Handle::kZ) { g.axisW = az; g.axis2D = okZ ? ImVec2(tz.x - o.x, tz.y - o.y) : ImVec2(0, -1); }
+						if (g.active == Gizmo::Handle::kFree) {
+							auto fwd = origin - cam->world.translate;
+							fwd = fwd / std::max(fwd.Length(), 1e-4f);
+							g.camRight = RE::NiPoint3{ fwd.y, -fwd.x, 0.0f };
+							g.camRight = g.camRight / std::max(g.camRight.Length(), 1e-4f);
+							g.camUp = az;
+							ImVec2 pr{};
+							g.pxPerUnit = Project(cam, origin + g.camRight * 20.0f, size, pr) ? std::max(0.25f, std::hypot(pr.x - o.x, pr.y - o.y) / 20.0f) : 2.0f;
+						}
+					}
+				}
+				if (g.dragging) {
+					const ImVec2 d(mouse.x - g.startMouse.x, mouse.y - g.startMouse.y);
+					RE::NiPoint3 delta{};
+					if (g.active == Gizmo::Handle::kX || g.active == Gizmo::Handle::kY || g.active == Gizmo::Handle::kZ) {
+						const float l = std::max(64.0f, g.axis2D.x * g.axis2D.x + g.axis2D.y * g.axis2D.y);
+						delta = g.axisW * ((d.x * g.axis2D.x + d.y * g.axis2D.y) / l * g.arm * fine);
+					} else if (g.active == Gizmo::Handle::kPlane) {
+						const float det = g.bx2D.x * g.by2D.y - g.bx2D.y * g.by2D.x;
+						if (std::abs(det) > 25.0f) {
+							const float u = std::clamp((d.x * g.by2D.y - d.y * g.by2D.x) / det, -25.0f, 25.0f) * g.arm * fine;
+							const float v = std::clamp((g.bx2D.x * d.y - g.bx2D.y * d.x) / det, -25.0f, 25.0f) * g.arm * fine;
+							delta = ax * u + ay * v;
+						}
+					} else {
+						delta = g.camRight * (d.x / g.pxPerUnit * fine) + g.camUp * (-d.y / g.pxPerUnit * fine);
+					}
+					g.pos = g.startPos + delta;
+					label = std::format("{:+.0f}, {:+.0f}, {:+.0f}", delta.x, delta.y, delta.z);
+					SendPlace(g.target, g.pos, g.yaw, false);
+				}
+				const auto hot = g.dragging ? g.active : g.hot;
+				if (okQ) {
+					const bool h = hot == Gizmo::Handle::kPlane;
+					dl->AddQuadFilled(q0, q1, q2, q3, h ? IM_COL32(245, 126, 46, 120) : IM_COL32(232, 107, 26, 48));
+					dl->AddQuad(q0, q1, q2, q3, h ? orange : IM_COL32(232, 107, 26, 170), h ? 2.2f : 1.3f);
+				}
+				auto arrow = [&](bool ok, const ImVec2& tip, Gizmo::Handle h, ImU32 col, const char* name) {
+					if (!ok) return;
+					const bool  isHot = hot == h;
+					const ImU32 c = isHot ? orange : col;
+					dl->AddLine(o, tip, IM_COL32(0, 0, 0, 175), isHot ? 6.4f : 5.0f);
+					dl->AddLine(o, tip, c, isHot ? 4.2f : 2.8f);
+					const float dx = tip.x - o.x, dy = tip.y - o.y, len = std::hypot(dx, dy);
+					if (len > 12.0f) {
+						const float ux = dx / len, uy = dy / len, hl = isHot ? 14.0f : 11.0f, hw = isHot ? 6.0f : 4.8f;
+						const ImVec2 b(tip.x - ux * hl, tip.y - uy * hl);
+						dl->AddTriangleFilled(tip, ImVec2(b.x - uy * hw, b.y + ux * hw), ImVec2(b.x + uy * hw, b.y - ux * hw), c);
+						dl->AddText(ImVec2(tip.x + ux * 10.0f - 4.0f, tip.y + uy * 10.0f - 7.0f), c, name);
+					}
+				};
+				arrow(okX, tx, Gizmo::Handle::kX, IM_COL32(236, 76, 76, 235), "X");
+				arrow(okY, ty, Gizmo::Handle::kY, IM_COL32(72, 206, 112, 235), "Y");
+				arrow(okZ, tz, Gizmo::Handle::kZ, IM_COL32(74, 158, 255, 235), "Z");
+				const bool ch = hot == Gizmo::Handle::kFree;
+				dl->AddCircleFilled(o, ch ? 9.5f : 7.5f, ch ? IM_COL32(255, 140, 42, 240) : IM_COL32(24, 25, 29, 225), 20);
+				dl->AddCircle(o, ch ? 9.5f : 7.5f, IM_COL32(232, 107, 26, 255), 20, 2.2f);
+			} else {
+				// Turning: one ring around the vertical axis (an actor only turns about Z).
+				constexpr int kSegs = 48;
+				const float   rad = g.arm * 0.85f;
+				ImVec2        pts[kSegs + 1]{};
+				bool          ok[kSegs + 1]{};
+				for (int i = 0; i <= kSegs; ++i) {
+					const float t = static_cast<float>(i) / kSegs * 2.0f * std::numbers::pi_v<float>;
+					ok[i] = Project(cam, origin + RE::NiPoint3{ std::cos(t) * rad, std::sin(t) * rad, 0.0f }, size, pts[i]);
+				}
+				if (!g.dragging && a_canInteract) {
+					for (int i = 0; i < kSegs; ++i) {
+						if (ok[i] && ok[i + 1] && SegDist(mouse, pts[i], pts[i + 1]) < 11.0f) {
+							g.hot = Gizmo::Handle::kRing;
+						}
+					}
+					if (g.hot == Gizmo::Handle::kRing && clicked) {
+						g.dragging = true;
+						g.active = Gizmo::Handle::kRing;
+						g.origin2D = o;
+						g.prevAngle = std::atan2(mouse.y - o.y, mouse.x - o.x);
+						g.accum = 0.0f;
+						g.startPos = g.pos;
+						g.startYaw = g.yaw;
+					}
+				}
+				if (g.dragging) {
+					const float a = std::atan2(mouse.y - g.origin2D.y, mouse.x - g.origin2D.x);
+					float       step = a - g.prevAngle;
+					while (step > std::numbers::pi_v<float>) step -= 2.0f * std::numbers::pi_v<float>;
+					while (step < -std::numbers::pi_v<float>) step += 2.0f * std::numbers::pi_v<float>;
+					g.prevAngle = a;
+					g.accum += step * fine;
+					// Screen angles grow clockwise, like Skyrim's heading seen from above.
+					g.yaw = g.startYaw + g.accum;
+					label = std::format("{:+.0f}°", g.accum * 180.0f / std::numbers::pi_v<float>);
+					SendPlace(g.target, g.pos, g.yaw, false);
+				}
+				const bool h = g.dragging || g.hot == Gizmo::Handle::kRing;
+				for (int i = 0; i < kSegs; ++i) {
+					if (ok[i] && ok[i + 1]) {
+						dl->AddLine(pts[i], pts[i + 1], h ? orange : IM_COL32(74, 158, 255, 235), h ? 3.8f : 2.6f);
+					}
+				}
+				ImVec2 nose{};
+				if (Project(cam, origin + RE::NiPoint3{ std::sin(g.yaw) * rad, std::cos(g.yaw) * rad, 0.0f }, size, nose)) {
+					dl->AddLine(o, nose, Col(Pal::gold), 2.0f);  // where it faces
+					dl->AddCircleFilled(nose, 5.0f, Col(Pal::gold), 12);
+				}
+				dl->AddCircleFilled(o, 4.5f, IM_COL32(238, 118, 34, 235), 16);
+			}
+			if (g.dragging && !label.empty()) {
+				const ImVec2 ts = ImGui::CalcTextSize(label.c_str());
+				const ImVec2 mn(mouse.x + 14.0f, mouse.y - ts.y - 14.0f), mx(mn.x + ts.x + 14.0f, mn.y + ts.y + 8.0f);
+				dl->AddRectFilled(mn, mx, IM_COL32(18, 19, 22, 230), 6.0f);
+				dl->AddRect(mn, mx, IM_COL32(232, 107, 26, 240), 6.0f, 0, 1.5f);
+				dl->AddText(ImVec2(mn.x + 7.0f, mn.y + 4.0f), IM_COL32(248, 248, 250, 255), label.c_str());
+			}
+		}
+
+		// The small panel shown while arranging; false when the player is done.
+		bool DrawArrangePanel(OverlayUi& a_ui, RE::Actor* a_actor)
+		{
+			const ImGuiIO& io = ImGui::GetIO();
+			ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, 24.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+			bool keep = true;
+			if (ImGui::Begin("###SoulCollectorArrange", nullptr,
+					ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse)) {
+				ImGui::TextColored(Pal::gold, "%s", a_actor->GetDisplayFullName());
+				ImGui::SameLine();
+				ImGui::TextColored(Pal::desc, "%s", Lang::T("Arrange"));
+				auto& g = g_gizmo;
+				if (a_ui.RadioButton(Lang::T("Move"), g.mode == Gizmo::Mode::kMove)) {
+					g.mode = Gizmo::Mode::kMove;
+				}
+				a_ui.SameLine();
+				if (a_ui.RadioButton(Lang::T("Turn"), g.mode == Gizmo::Mode::kRotate)) {
+					g.mode = Gizmo::Mode::kRotate;
+				}
+				a_ui.SameLine();
+				if (a_ui.SmallButton(Lang::T("Face me"))) {
+					const auto id = a_actor->GetFormID();
+					g.dragging = false;
+					g.target = 0;  // re-read after the turn
+					SKSE::GetTaskInterface()->AddTask([id]() { Summons::Get().FaceMe(id); });
+				}
+				a_ui.SameLine();
+				if (a_ui.SmallButton(Lang::T("Done"))) {
+					keep = false;
+				}
+				a_ui.Hint(Lang::T("Drag an arrow to move along it, the square to slide on the floor, the dot to move in view. The ring turns it. Hold Shift for fine steps."));
+			}
+			const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) || ImGui::IsAnyItemActive();
+			ImGui::End();
+			DrawGizmo(a_actor, !hovered);
+			return keep;
+		}
+
 		void RenderFrame()
 		{
 			ID3D11RenderTargetView* boundRTV = nullptr;
@@ -529,6 +807,22 @@ namespace SoulCollector::UI::OverlayHost
 			ImGui::NewFrame();
 
 			static OverlayUi ui;
+			bool open = true;
+			const RE::FormID arranging = g_arrange.load();
+			auto* arranged = arranging ? RE::TESForm::LookupByID<RE::Actor>(arranging) : nullptr;
+			if (arranging && (!arranged || !arranged->Is3DLoaded())) {
+				g_arrange = 0;
+				arranged = nullptr;
+			}
+			if (arranged) {
+				if (!DrawArrangePanel(ui, arranged)) {
+					g_arrange = 0;
+					if (SoulCollector::UI::UsesMenuFramework()) {
+						open = false;  // back to the framework's window
+						SoulCollector::UI::MenuFrameworkHost::SetOpen(true);
+					}
+				}
+			} else {
 			// Dim the world behind the book, darker towards the centre, like EleriumUI's inventory.
 			{
 				auto*       bg = ImGui::GetBackgroundDrawList();
@@ -539,7 +833,6 @@ namespace SoulCollector::UI::OverlayHost
 			}
 			ImGui::SetNextWindowSize(ImVec2(std::min(1180.0f, io.DisplaySize.x * 0.9f), std::min(720.0f, io.DisplaySize.y * 0.85f)), ImGuiCond_FirstUseEver);
 			ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
-			bool open = true;
 			if (ImGui::Begin("###SoulCollectorBestiary", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) {
 				// Header: title, status, close button; a gold rule under it.
 				auto*        dl = ImGui::GetWindowDrawList();
@@ -570,6 +863,7 @@ namespace SoulCollector::UI::OverlayHost
 				dl->AddRect(ImVec2(wp.x + 3, wp.y + 3), ImVec2(wp.x + ws.x - 3, wp.y + ws.y - 3), IM_COL32(0, 0, 0, 120), 5.0f);
 			}
 			ImGui::End();
+			}
 			g_wantText = io.WantTextInput;
 
 			ImGui::Render();
@@ -627,9 +921,24 @@ namespace SoulCollector::UI::OverlayHost
 			return;
 		}
 		g_wantText = false;
+		if (!a_open) {
+			g_arrange = 0;
+		}
 		SKSE::GetTaskInterface()->AddTask([a_open]() { LockGameControls(a_open); });
 	}
 
 	bool IsOpen() { return g_open.load(); }
+
+	void Arrange(RE::FormID a_id)
+	{
+		g_gizmo.dragging = false;
+		g_gizmo.target = 0;
+		g_arrange = a_id;
+		if (a_id) {
+			SetOpen(true);
+		}
+	}
+
+	RE::FormID Arranging() { return g_arrange.load(); }
 	bool WantsTextInput() { return g_wantText.load(); }
 }

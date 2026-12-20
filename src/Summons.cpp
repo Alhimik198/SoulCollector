@@ -213,7 +213,9 @@ namespace SoulCollector
 			a_actor->AsActorValueOwner()->SetBaseActorValue(RE::ActorValue::kAggression, a_slot.aggressive ? 1.0f : 0.0f);
 			a_actor->EnableAI(true);
 			if (a_slot.behavior == Behavior::kWait) {
-				UsePackage(a_actor, kStayPackage);
+				// Rooted to the spot (no package that walks it off); Tick lets it loose while it fights.
+				a_actor->SetLifeState(RE::ACTOR_LIFE_STATE::kRestrained);
+				a_actor->StopMoving(1.0f);
 			} else {
 				Follow(a_actor, true);
 			}
@@ -460,6 +462,38 @@ namespace SoulCollector
 		Notify(std::format("{}: {}", s->recipe.name, Lang::T(a_aggressive ? "Aggressive" : "Defensive")));
 	}
 
+	void Summons::Place(RE::FormID a_id, const RE::NiPoint3& a_pos, float a_yaw, bool a_commit)
+	{
+		auto* s = Find(a_id);
+		auto* actor = s ? ActorOf(s->handle) : nullptr;
+		if (!actor || (s->kind != SummonKind::kExhibit && s->kind != SummonKind::kHall)) {
+			return;
+		}
+		actor->SetPosition(a_pos, true);
+		actor->SetAngle(RE::NiPoint3{ 0.0f, 0.0f, a_yaw });
+		if (a_commit) {
+			if (s->kind == SummonKind::kHall) {
+				actor->extraList.SetStartingPosition(actor, a_pos, actor->data.angle, actor->GetCurrentLocation());
+			}
+			if (s->behavior == Behavior::kFollow) {
+				s->behavior = Behavior::kStand;
+				Apply(actor, *s);
+			}
+		}
+	}
+
+	void Summons::FaceMe(RE::FormID a_id)
+	{
+		auto* s = Find(a_id);
+		auto* actor = s ? ActorOf(s->handle) : nullptr;
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!actor || !player) {
+			return;
+		}
+		const auto d = player->GetPosition() - actor->GetPosition();
+		Place(a_id, actor->GetPosition(), std::atan2(d.x, d.y), true);
+	}
+
 	void Summons::Pin(RE::FormID a_id)
 	{
 		auto* s = Find(a_id);
@@ -645,6 +679,16 @@ namespace SoulCollector
 			}
 			if (s.kind == SummonKind::kAlly && !Upkeep(actor, s, a_delta)) {
 				continue;
+			}
+			if (s.kind == SummonKind::kAlly && s.behavior == Behavior::kWait) {
+				const bool fighting = actor->IsInCombat();
+				const auto life = actor->AsActorState()->GetLifeState();
+				if (fighting && life == RE::ACTOR_LIFE_STATE::kRestrained) {
+					actor->SetLifeState(RE::ACTOR_LIFE_STATE::kAlive);
+				} else if (!fighting && life == RE::ACTOR_LIFE_STATE::kAlive) {
+					actor->SetLifeState(RE::ACTOR_LIFE_STATE::kRestrained);
+					actor->StopMoving(1.0f);
+				}
 			}
 			if ((s.sinceUpkeep += a_delta) >= 3.0f) {
 				s.sinceUpkeep = 0.0f;

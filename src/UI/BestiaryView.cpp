@@ -360,6 +360,22 @@ namespace SoulCollector::UI
 			a_ui.SameLine();
 		}
 
+		void ArrangeButtons(Ui& a_ui, const SummonInfo& a_s)
+		{
+			const auto id = a_s.formID;
+			if (a_ui.SmallButton(T("Arrange"))) {
+				MenuFrameworkHost::SetOpen(false);
+				OverlayHost::Arrange(id);
+			}
+			a_ui.Tooltip(T("Move and turn it with handles drawn over the world, like an editor's gizmo."));
+			a_ui.SameLine();
+			if (a_ui.SmallButton(T("Face me"))) {
+				Queue([id]() { Summons::Get().FaceMe(id); });
+			}
+			a_ui.Tooltip(T("Turns it to look at you."));
+			a_ui.SameLine();
+		}
+
 		void DismissButton(Ui& a_ui, const SummonInfo& a_s)
 		{
 			if (a_ui.SmallButton(T("Dismiss"))) {
@@ -429,6 +445,7 @@ namespace SoulCollector::UI
 					}
 					a_ui.Tooltip(T("Leaves this exhibit here for good: it stays when you go away and waits for you when you come back. Best done in your home."));
 					a_ui.SameLine();
+					ArrangeButtons(a_ui, s);
 				} else if (s.kind == SummonKind::kAlly) {
 					BehaviorButton(a_ui, s, Behavior::kFollow, "Follow me", "The ally walks after you and joins your fights.", Behavior::kWait,
 						"Wait here", "The ally holds this spot. It still defends itself and fights enemies that come close.");
@@ -444,6 +461,27 @@ namespace SoulCollector::UI
 				DismissButton(a_ui, s);
 				a_ui.Spacing();
 				a_ui.PopID();
+			}
+		}
+
+		void DrawArrangeTab(Ui& a_ui)
+		{
+			a_ui.Hint(T("Place exhibits exactly where you want them. Press Arrange: the window steps aside and handles appear on the exhibit. Drag the coloured arrows to move it along an axis, the orange square to slide it over the floor, the centre dot to move it in your view; switch to Turn and drag the ring to rotate it. Hold Shift for fine steps, press Done to come back. Set up your view before you start: the camera stays put while arranging."));
+			a_ui.Spacing();
+			int i = 0;
+			for (const auto& s : Summons::Get().Published()) {
+				if (s.kind != SummonKind::kExhibit && s.kind != SummonKind::kHall) {
+					continue;
+				}
+				a_ui.PushID(i++);
+				const auto sub = s.kind == SummonKind::kHall ? std::format("{}  ·  {}", T("Hall of Souls"), s.place) : std::string(T("Exhibit"));
+				a_ui.Card("arr", s.name.c_str(), sub.c_str(), "", false, false, false);
+				ArrangeButtons(a_ui, s);
+				a_ui.Spacing();
+				a_ui.PopID();
+			}
+			if (i == 0) {
+				a_ui.Hint(T("Nobody to arrange yet: summon an exhibit from the Bestiary tab first."));
 			}
 		}
 
@@ -471,6 +509,7 @@ namespace SoulCollector::UI
 				BehaviorButton(a_ui, s, Behavior::kStand, "Stand", "Stands still on its spot, in its pose.", Behavior::kWander, "Wander",
 					"Lives around its spot: walks, looks around, sits down. It never leaves the place.");
 				PoseButton(a_ui, s);
+				ArrangeButtons(a_ui, s);
 				DismissButton(a_ui, s);
 				a_ui.Spacing();
 				a_ui.PopID();
@@ -622,6 +661,10 @@ namespace SoulCollector::UI
 			const auto halls = std::ranges::count_if(Summons::Get().Published(), [](const SummonInfo& x) { return x.kind == SummonKind::kHall; });
 			if (a_ui.BeginTabItem(std::format("{} ({})###tab-hall", T("Hall of Souls"), halls).c_str())) {
 				DrawHallTab(a_ui);
+				a_ui.EndTabItem();
+			}
+			if (a_ui.BeginTabItem(std::format("{}###tab-arrange", T("Arrange")).c_str())) {
+				DrawArrangeTab(a_ui);
 				a_ui.EndTabItem();
 			}
 			if (a_ui.BeginTabItem(std::format("{}###tab-settings", T("Settings")).c_str())) {
