@@ -201,6 +201,9 @@ namespace SoulCollector
 	{
 		a_slot.poseStage = 0;
 		Freeze(a_actor, false);
+		if (a_actor->AsActorState()->GetLifeState() == RE::ACTOR_LIFE_STATE::kRestrained) {
+			a_actor->SetLifeState(RE::ACTOR_LIFE_STATE::kAlive);
+		}
 		if (a_slot.kind == SummonKind::kMemory) {
 			a_actor->EnableAI(false);
 			a_actor->StopCombat();
@@ -227,10 +230,12 @@ namespace SoulCollector
 			UsePackage(a_actor, a_slot.recipe.isNPC ? kSandboxNPCPackage : kSandboxCreaturePackage);
 			break;
 		default:
-			// Stop on the spot with the AI off at once (no package to walk anywhere), then Tick sends the pose straight to
-			// the animation graph and freezes it there.
+			// Pinned to the spot (restrained: it animates but cannot take a step), with the AI running, because an actor
+			// with its AI off doesn't animate at all. Tick sends the pose to the animation graph, lets it settle, then
+			// freezes the skeleton and turns the AI off: a statuette.
+			a_actor->SetLifeState(RE::ACTOR_LIFE_STATE::kRestrained);
+			a_actor->EnableAI(true);
 			a_actor->StopMoving(1.0f);
-			a_actor->EnableAI(false);
 			a_slot.poseStage = 1;
 			a_slot.poseTimer = 0.0f;
 			break;
@@ -601,18 +606,29 @@ namespace SoulCollector
 			if (s.poseStage > 0) {
 				s.poseTimer += a_delta;
 				if (s.poseStage == 1 && s.poseTimer >= 0.3f) {
+					actor->NotifyAnimationGraph("IdleForceDefaultState");  // out of whatever it was doing
+					s.poseStage = 2;
+					s.poseTimer = 0.0f;
+				} else if (s.poseStage == 2 && s.poseTimer >= 0.4f) {
 					auto* idle = s.pose > 0 && s.recipe.isNPC ?
 					                 RE::TESForm::LookupByID<RE::TESIdleForm>(kPoses[static_cast<std::size_t>(s.pose)].idle) :
 					                 nullptr;
-					actor->NotifyAnimationGraph("IdleForceDefaultState");
 					if (idle && !idle->animEventName.empty()) {
-						actor->NotifyAnimationGraph(idle->animEventName);
-						logger::info("'{}' takes pose {} ({})", s.recipe.name, kPoses[static_cast<std::size_t>(s.pose)].name, idle->animEventName.c_str());
+						const bool ok = actor->NotifyAnimationGraph(idle->animEventName);
+						logger::info("'{}' takes pose {} ({}): {}", s.recipe.name, kPoses[static_cast<std::size_t>(s.pose)].name,
+							idle->animEventName.c_str(), ok ? "playing" : "REFUSED by the graph");
+						if (!ok) {
+							auto* process = actor->GetActorRuntimeData().currentProcess;
+							if (process) {
+								process->PlayIdle(actor, idle, nullptr);  // second chance through the idle system
+							}
+						}
 					}
-					s.poseStage = 2;
+					s.poseStage = 3;
 					s.poseTimer = 0.0f;
-				} else if (s.poseStage == 2 && s.poseTimer >= (s.pose > 0 ? 2.2f : 0.6f)) {
+				} else if (s.poseStage == 3 && s.poseTimer >= (s.pose > 0 ? 2.5f : 0.3f)) {
 					Freeze(actor, true);  // hold it like a statuette
+					actor->EnableAI(false);
 					s.poseStage = 0;
 				}
 			}

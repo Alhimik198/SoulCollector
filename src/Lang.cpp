@@ -82,6 +82,8 @@ namespace SoulCollector::Lang
 				{ "Following", "Следует" },
 				{ "Standing", "Стоит" },
 				{ "entries", "записей" },
+				{ "Previous pose", "Предыдущая поза" },
+				{ "Next pose. The exhibit takes it in a couple of seconds and holds it like a statuette.", "Следующая поза. Экспонат примет её за пару секунд и замрёт, как статуэтка." },
 				{ "Interface", "Интерфейс" },
 				{ "Call the ally from a gem", "Вызвать союзника из камня" },
 				{ "Order the one in sight", "Приказ тому, на кого смотрите" },

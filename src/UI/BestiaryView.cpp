@@ -330,13 +330,20 @@ namespace SoulCollector::UI
 			if (!a_s.isNPC || a_s.behavior != Behavior::kStand) {
 				return;
 			}
-			const auto label = std::format("{}: {}###pose", T("Pose"), T(kPoses[static_cast<std::size_t>(a_s.pose)].name));
+			const int n = static_cast<int>(kPoses.size());
+			const auto id = a_s.formID;
+			if (a_ui.SmallButton("<###posePrev")) {
+				const int prev = (a_s.pose + n - 1) % n;
+				Queue([id, prev]() { Summons::Get().SetPose(id, prev); });
+			}
+			a_ui.Tooltip(T("Previous pose"));
+			a_ui.SameLine();
+			const auto label = std::format("{}: {} >###pose", T("Pose"), T(kPoses[static_cast<std::size_t>(a_s.pose)].name));
 			if (a_ui.SmallButton(label.c_str())) {
-				const auto id = a_s.formID;
-				const int  next = (a_s.pose + 1) % static_cast<int>(kPoses.size());
+				const int next = (a_s.pose + 1) % n;
 				Queue([id, next]() { Summons::Get().SetPose(id, next); });
 			}
-			a_ui.Tooltip(T("Click to try the next pose. The exhibit takes it and holds it."));
+			a_ui.Tooltip(T("Next pose. The exhibit takes it in a couple of seconds and holds it like a statuette."));
 			a_ui.SameLine();
 		}
 
