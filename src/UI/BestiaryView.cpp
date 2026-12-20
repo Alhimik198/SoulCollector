@@ -544,7 +544,7 @@ namespace SoulCollector::UI
 			a_ui.Tooltip(T("A frozen ghost of the soul that stands in front of you for a short while. It cannot fight."));
 			a_ui.SetNextItemWidth(260.0f);
 			changed |= a_ui.SliderFloat(T("Ally stays (seconds)"), &cfg.allyDuration, 0.0f, 900.0f, cfg.allyDuration <= 0.0f ? T("until dismissed") : "%.0f");
-			a_ui.Tooltip(T("After this time the ally returns to its gem. Drag fully left: it stays until it falls or you dismiss it."));
+			a_ui.Tooltip(T("After this time the ally leaves and its gem shatters. Drag fully left: it stays until it falls or you dismiss it."));
 			a_ui.SetNextItemWidth(260.0f);
 			changed |= a_ui.SliderFloat(T("Rest before next call (seconds)"), &cfg.allyCooldown, 0.0f, 600.0f, "%.0f");
 			a_ui.Tooltip(T("How long the same soul rests after it leaves or falls before its gem can call it again."));
@@ -554,7 +554,7 @@ namespace SoulCollector::UI
 				cfg.allyUpkeep = "link";
 				changed = true;
 			}
-			a_ui.Tooltip(T("Costs nothing, but every blow the ally takes hurts you too. A blow that would kill you hits only the ally and destroys it. If the ally is destroyed, its soul gem shatters."));
+			a_ui.Tooltip(T("Costs nothing, but every blow the ally takes hurts you too. A blow that would kill you hits only the ally and destroys it. Whenever the ally leaves, its soul gem shatters."));
 			a_ui.SameLine();
 			if (a_ui.RadioButton(T("Magicka"), cfg.allyUpkeep == "magicka")) {
 				cfg.allyUpkeep = "magicka";

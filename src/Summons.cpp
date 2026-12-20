@@ -237,11 +237,15 @@ namespace SoulCollector
 		}
 	}
 
-	void Summons::Shatter(Slot& a_slot, const char* a_why)
+	void Summons::Shatter(Slot& a_slot, const char* a_why, const char* a_message)
 	{
+		if (a_slot.shattered) {
+			return;
+		}
+		a_slot.shattered = true;
 		logger::info("Ally '{}' destroyed ({}), its gem shatters", a_slot.recipe.name, a_why);
 		SoulStore::Get().DestroyGemOf(a_slot.recipe);
-		Notify(std::format("{}: {}", a_slot.recipe.name, Lang::T("destroyed. Its soul gem shatters.")));
+		Notify(std::format("{}: {}", a_slot.recipe.name, Lang::T(a_message)));
 	}
 
 	bool Summons::Upkeep(RE::Actor* a_actor, Slot& a_slot, float a_delta)
@@ -259,7 +263,7 @@ namespace SoulCollector
 				return true;
 			}
 			if (pav->GetActorValue(RE::ActorValue::kMagicka) < cost) {
-				Shatter(a_slot, "out of magicka");
+				Shatter(a_slot, "out of magicka", "destroyed. Its soul gem shatters.");
 				Remove(a_slot);
 				return false;
 			}
@@ -502,6 +506,9 @@ namespace SoulCollector
 
 	void Summons::Remove(Slot& a_slot)
 	{
+		if (a_slot.kind == SummonKind::kAlly) {
+			Shatter(a_slot, "left", "leaves. Its soul gem shatters.");  // a gem gives one call
+		}
 		if (auto ref = a_slot.handle.get()) {
 			std::unique_lock l{ g_frozenLock };
 			g_frozen.erase(ref->GetFormID());
@@ -612,7 +619,7 @@ namespace SoulCollector
 			if (actor->IsDead()) {
 				// Fade away instead of leaving a corpse to loot.
 				if (s.deadFor == 0.0f && s.kind == SummonKind::kAlly) {
-					Shatter(s, "fell");
+					Shatter(s, "fell", "destroyed. Its soul gem shatters.");
 				}
 				if ((s.deadFor += a_delta) >= 2.0f) {
 					logger::info("'{}' has fallen", s.recipe.name);
@@ -630,9 +637,6 @@ namespace SoulCollector
 				}
 			}
 			if (const float limit = Limit(s); limit > 0.0f && s.elapsed >= limit) {
-				if (s.kind == SummonKind::kAlly) {
-					Notify(std::format("{} {}", s.recipe.name, Lang::T("returns to the gem.")));
-				}
 				Remove(s);
 			}
 		}
