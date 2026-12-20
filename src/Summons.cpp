@@ -157,9 +157,46 @@ namespace SoulCollector
 		UsePackage(a_actor, kFollowPackage);
 	}
 
+	namespace
+	{
+		// A posed exhibit is a statuette: once it has taken its pose its animation stops dead (Character::UpdateAnimation
+		// gets no time), its AI is off, and nothing moves it. Same idea as figures that are a frozen skeleton.
+		std::shared_mutex                 g_frozenLock;
+		std::unordered_set<RE::FormID>    g_frozen;
+
+		void Freeze(RE::Actor* a_actor, bool a_on)
+		{
+			std::unique_lock l{ g_frozenLock };
+			a_on ? (void)g_frozen.insert(a_actor->GetFormID()) : (void)g_frozen.erase(a_actor->GetFormID());
+		}
+
+		bool IsFrozen(RE::FormID a_id)
+		{
+			std::shared_lock l{ g_frozenLock };
+			return g_frozen.contains(a_id);
+		}
+
+		struct UpdateAnimationHook
+		{
+			static void thunk(RE::Character* a_this, float a_delta)
+			{
+				func(a_this, IsFrozen(a_this->GetFormID()) ? 0.0f : a_delta);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+	}
+
+	void Summons::InstallHooks()
+	{
+		REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_Character[0] };
+		UpdateAnimationHook::func = vtbl.write_vfunc(0x7D, UpdateAnimationHook::thunk);
+		logger::info("Summons: statuette freeze installed");
+	}
+
 	void Summons::Apply(RE::Actor* a_actor, Slot& a_slot)
 	{
 		a_slot.poseStage = 0;
+		Freeze(a_actor, false);
 		if (a_slot.kind == SummonKind::kMemory) {
 			a_actor->EnableAI(false);
 			a_actor->StopCombat();
@@ -186,15 +223,12 @@ namespace SoulCollector
 			UsePackage(a_actor, a_slot.recipe.isNPC ? kSandboxNPCPackage : kSandboxCreaturePackage);
 			break;
 		default:
-			if (a_slot.pose > 0 && a_slot.recipe.isNPC) {
-				// The idle needs the AI running for a moment; Tick plays it, then freezes the actor in it.
-				a_actor->EnableAI(true);
-				UsePackage(a_actor, kStayPackage);
-				a_slot.poseStage = 1;
-				a_slot.poseTimer = 0.0f;
-			} else {
-				a_actor->EnableAI(false);
-			}
+			// Stop on the spot with the AI off at once (no package to walk anywhere), then Tick sends the pose straight to
+			// the animation graph and freezes it there.
+			a_actor->StopMoving(1.0f);
+			a_actor->EnableAI(false);
+			a_slot.poseStage = 1;
+			a_slot.poseTimer = 0.0f;
 			break;
 		}
 	}
@@ -434,6 +468,10 @@ namespace SoulCollector
 
 	void Summons::Remove(Slot& a_slot)
 	{
+		if (auto ref = a_slot.handle.get()) {
+			std::unique_lock l{ g_frozenLock };
+			g_frozen.erase(ref->GetFormID());
+		}
 		if (a_slot.kind == SummonKind::kAlly) {
 			cooldowns_[a_slot.recipe.name] = Config::Get().allyCooldown;
 		}
@@ -521,15 +559,19 @@ namespace SoulCollector
 			}
 			if (s.poseStage > 0) {
 				s.poseTimer += a_delta;
-				if (s.poseStage == 1 && s.poseTimer >= 0.4f) {
-					auto* idle = RE::TESForm::LookupByID<RE::TESIdleForm>(kPoses[static_cast<std::size_t>(s.pose)].idle);
-					auto* process = actor->GetActorRuntimeData().currentProcess;
-					if (idle && process) {
-						process->PlayIdle(actor, idle, nullptr);
+				if (s.poseStage == 1 && s.poseTimer >= 0.3f) {
+					auto* idle = s.pose > 0 && s.recipe.isNPC ?
+					                 RE::TESForm::LookupByID<RE::TESIdleForm>(kPoses[static_cast<std::size_t>(s.pose)].idle) :
+					                 nullptr;
+					actor->NotifyAnimationGraph("IdleForceDefaultState");
+					if (idle && !idle->animEventName.empty()) {
+						actor->NotifyAnimationGraph(idle->animEventName);
+						logger::info("'{}' takes pose {} ({})", s.recipe.name, kPoses[static_cast<std::size_t>(s.pose)].name, idle->animEventName.c_str());
 					}
 					s.poseStage = 2;
-				} else if (s.poseStage == 2 && s.poseTimer >= 2.5f) {
-					actor->EnableAI(false);  // hold the pose
+					s.poseTimer = 0.0f;
+				} else if (s.poseStage == 2 && s.poseTimer >= (s.pose > 0 ? 2.2f : 0.6f)) {
+					Freeze(actor, true);  // hold it like a statuette
 					s.poseStage = 0;
 				}
 			}

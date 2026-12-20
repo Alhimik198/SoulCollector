@@ -506,6 +506,20 @@ namespace SoulCollector::UI
 			auto& cfg = Config::Get();
 			bool  changed = false;
 
+			a_ui.BeginSection(T("Language"));
+			if (a_ui.RadioButton("English", !Lang::IsRussian())) {
+				cfg.language = "en";
+				Lang::SetLanguage("en");
+				changed = true;
+			}
+			a_ui.SameLine();
+			if (a_ui.RadioButton("Русский", Lang::IsRussian())) {
+				cfg.language = "ru";
+				Lang::SetLanguage("ru");
+				changed = true;
+			}
+			a_ui.EndSection();
+			a_ui.Spacing();
 			a_ui.BeginSection(T("Hotkeys"));
 			a_ui.Hint(T("Click a key cap and press the new key. A removed key means that action has no hotkey."));
 			a_ui.Spacing();
@@ -564,20 +578,6 @@ namespace SoulCollector::UI
 				a_ui.Tooltip(T("The bestiary key opens a window drawn by SKSE Menu Framework, in its theme. The bestiary is in the framework's menu either way."));
 				a_ui.EndSection();
 			}
-			a_ui.Spacing();
-			a_ui.BeginSection(T("Language"));
-			if (a_ui.RadioButton("English", !Lang::IsRussian())) {
-				cfg.language = "en";
-				Lang::SetLanguage("en");
-				changed = true;
-			}
-			a_ui.SameLine();
-			if (a_ui.RadioButton("Русский", Lang::IsRussian())) {
-				cfg.language = "ru";
-				Lang::SetLanguage("ru");
-				changed = true;
-			}
-			a_ui.EndSection();
 
 			if (changed) {
 				cfg.Save();

@@ -56,6 +56,7 @@ namespace SoulCollector
 	class Summons
 	{
 	public:
+		static void InstallHooks();  // freezes posed exhibits like statuettes
 		static constexpr std::uint32_t kRecordType = 'SUMN';
 		static constexpr std::uint32_t kRecordVersion = 3;
 
@@ -102,7 +103,7 @@ namespace SoulCollector
 			float               sinceUpkeep{ 0.0f };
 			int                 ring{ -1 };      // exhibit place around the player
 			std::string         place;           // hall: cell or location name
-			int                 poseStage{ 0 };  // 1 = idle pending, 2 = freezing pending
+			int                 poseStage{ 0 };  // 1 = pose pending, 2 = freeze pending
 			float               poseTimer{ 0.0f };
 		};
 

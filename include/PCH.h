@@ -18,6 +18,8 @@
 #include <numbers>
 #include <charconv>
 #include <fstream>
+#include <shared_mutex>
+#include <unordered_set>
 #include <thread>
 #include <filesystem>
 #include <format>

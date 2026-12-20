@@ -260,6 +260,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	SKSE::AllocTrampoline(64);  // own bestiary window: Renderer::End call hook
 	SKSE::GetMessagingInterface()->RegisterListener(MessageHandler);
 	PlayerUpdateHook::Install();
+	SoulCollector::Summons::InstallHooks();
 	auto* ser = SKSE::GetSerializationInterface();
 	ser->SetUniqueID('SCOL');
 	ser->SetSaveCallback(OnSave);
