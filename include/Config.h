@@ -18,6 +18,8 @@ namespace SoulCollector
 		bool  enableAlly{ true };   // the gem calls an ally; 0 = memory projection
 		float allyDuration{ 120.0f };
 		float allyCooldown{ 60.0f };
+		std::string allyUpkeep{ "link" };  // link (shares the damage it takes) | magicka (drains magicka per second)
+		float allyMagickaPerSecond{ 1.0f };
 		float statMultiplier{ 1.0f };
 		float maxAllyScale{ 1.5f };
 

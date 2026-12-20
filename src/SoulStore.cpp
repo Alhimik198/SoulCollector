@@ -238,6 +238,36 @@ namespace SoulCollector
 		return std::format("{} #{}", a_wanted, order_.size());
 	}
 
+	bool SoulStore::DestroyGemOf(const SoulRecipe& a_recipe)
+	{
+		std::set<std::string> keys;
+		{
+			std::lock_guard lock(mutex_);
+			for (const auto& [key, r] : recipes_) {
+				if (r.name == a_recipe.name && r.trappedFormID == a_recipe.trappedFormID && r.gameDaysPassed == a_recipe.gameDaysPassed) {
+					keys.insert(key);
+				}
+			}
+		}
+		std::vector<std::pair<RE::TESBoundObject*, RE::ExtraDataList*>> hits;
+		ForEachPlayerGemList([&](RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_list) {
+			if (const char* n = NameOf(a_list); n && keys.contains(n) && hits.empty()) {
+				hits.emplace_back(a_entry->object, a_list);
+			}
+		});
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		for (auto& [obj, list] : hits) {
+			player->RemoveItem(obj, 1, RE::ITEM_REMOVE_REASON::kRemove, list, nullptr);
+		}
+		std::lock_guard lock(mutex_);
+		for (const auto& key : keys) {
+			recipes_.erase(key);
+			inPlayer_.erase(key);
+			logger::info("Gem '{}' shattered with its ally{}", key, hits.empty() ? " (not in the inventory)" : "");
+		}
+		return !hits.empty();
+	}
+
 	void SoulStore::SweepEmptied()
 	{
 		// Reusable gems (Azura's Star, Black Star) stay in the inventory when used; only their soul goes.

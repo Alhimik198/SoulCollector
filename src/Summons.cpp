@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "Summons.h"
+#include "SoulStore.h"
 #include "Config.h"
 #include "Lang.h"
 
@@ -115,7 +116,10 @@ namespace SoulCollector
 			}
 			av->SetBaseActorValue(RE::ActorValue::kConfidence, 4.0f);  // never flees
 			av->SetBaseActorValue(RE::ActorValue::kAssistance, 2.0f);  // helps the player
-			SyncAllyHealth(a_actor);
+			if (auto it = std::ranges::find_if(a_slot.recipe.values, [](const auto& v) { return v.av == RE::ActorValue::kHealth; });
+				it != a_slot.recipe.values.end() && it->base > 0.0f) {
+				av->SetBaseActorValue(RE::ActorValue::kHealth, it->base);  // the soul's own health
+			}
 			for (const auto& key : a_slot.recipe.spells) {
 				if (auto* form = key.Resolve(); form && form->Is(RE::FormType::Spell)) {
 					a_actor->AddSpell(form->As<RE::SpellItem>());
@@ -233,18 +237,48 @@ namespace SoulCollector
 		}
 	}
 
-	void Summons::SyncAllyHealth(RE::Actor* a_actor)
+	void Summons::Shatter(Slot& a_slot, const char* a_why)
 	{
-		// An ally is as tough as the player, whatever the soul was.
-		auto* player = RE::PlayerCharacter::GetSingleton();
+		logger::info("Ally '{}' destroyed ({}), its gem shatters", a_slot.recipe.name, a_why);
+		SoulStore::Get().DestroyGemOf(a_slot.recipe);
+		Notify(std::format("{}: {}", a_slot.recipe.name, Lang::T("destroyed. Its soul gem shatters.")));
+	}
+
+	bool Summons::Upkeep(RE::Actor* a_actor, Slot& a_slot, float a_delta)
+	{
+		// false: the ally is gone (destroyed, its gem shattered).
+		const auto& cfg = Config::Get();
+		auto*       player = RE::PlayerCharacter::GetSingleton();
 		if (!player) {
-			return;
+			return true;
 		}
-		const float target = player->AsActorValueOwner()->GetPermanentActorValue(RE::ActorValue::kHealth);
-		auto* av = a_actor->AsActorValueOwner();
-		if (target > 0.0f && std::abs(av->GetPermanentActorValue(RE::ActorValue::kHealth) - target) > 1.0f) {
-			av->SetBaseActorValue(RE::ActorValue::kHealth, target);
+		auto* pav = player->AsActorValueOwner();
+		if (cfg.allyUpkeep == "magicka") {
+			const float cost = cfg.allyMagickaPerSecond * a_delta;
+			if (cost <= 0.0f) {
+				return true;
+			}
+			if (pav->GetActorValue(RE::ActorValue::kMagicka) < cost) {
+				Shatter(a_slot, "out of magicka");
+				Remove(a_slot);
+				return false;
+			}
+			pav->DamageActorValue(RE::ActorValue::kMagicka, cost);
+			return true;
 		}
+		// link: the player feels every blow the ally takes; one that would kill the player falls on the ally alone.
+		const float now = a_actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+		if (a_slot.lastHealth > 0.0f && now < a_slot.lastHealth - 0.01f) {
+			const float damage = a_slot.lastHealth - now;
+			if (damage >= pav->GetActorValue(RE::ActorValue::kHealth)) {
+				a_slot.lastHealth = -1.0f;
+				a_actor->KillImmediate();  // the death is handled (and the gem shattered) by Tick
+				return true;
+			}
+			pav->DamageActorValue(RE::ActorValue::kHealth, damage);
+		}
+		a_slot.lastHealth = now;
+		return true;
 	}
 
 	void Summons::Dress(RE::Actor* a_actor, const SoulRecipe& a_recipe)
@@ -577,17 +611,20 @@ namespace SoulCollector
 			}
 			if (actor->IsDead()) {
 				// Fade away instead of leaving a corpse to loot.
+				if (s.deadFor == 0.0f && s.kind == SummonKind::kAlly) {
+					Shatter(s, "fell");
+				}
 				if ((s.deadFor += a_delta) >= 2.0f) {
 					logger::info("'{}' has fallen", s.recipe.name);
 					Remove(s);
 				}
 				continue;
 			}
+			if (s.kind == SummonKind::kAlly && !Upkeep(actor, s, a_delta)) {
+				continue;
+			}
 			if ((s.sinceUpkeep += a_delta) >= 3.0f) {
 				s.sinceUpkeep = 0.0f;
-				if (s.kind == SummonKind::kAlly) {
-					SyncAllyHealth(actor);
-				}
 				if (s.behavior == Behavior::kFollow) {
 					Follow(actor, false);
 				}

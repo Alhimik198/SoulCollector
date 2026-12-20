@@ -100,6 +100,7 @@ namespace SoulCollector
 			bool                shaded{ false };
 			bool                loaded{ false };
 			float               deadFor{ 0.0f };
+			float               lastHealth{ -1.0f };  // ally: health last frame, for link upkeep
 			float               sinceUpkeep{ 0.0f };
 			int                 ring{ -1 };      // exhibit place around the player
 			std::string         place;           // hall: cell or location name
@@ -109,8 +110,9 @@ namespace SoulCollector
 
 		RE::Actor* Place(const SoulRecipe& a_recipe, float a_angleOffset, float a_distance, float a_maxScale, bool a_persist);
 		void       Setup(RE::Actor* a_actor, Slot& a_slot);  // once, on creation
-		void       Apply(RE::Actor* a_actor, Slot& a_slot);  // behavior and pose; again whenever the 3D reloads
-		void       SyncAllyHealth(RE::Actor* a_actor);
+		void       Apply(RE::Actor* a_actor, Slot& a_slot);
+		bool       Upkeep(RE::Actor* a_actor, Slot& a_slot, float a_delta);
+		void       Shatter(Slot& a_slot, const char* a_why);  // behavior and pose; again whenever the 3D reloads
 		void       Remove(Slot& a_slot);
 		Slot*      Find(RE::FormID a_id);
 		static void Dress(RE::Actor* a_actor, const SoulRecipe& a_recipe);

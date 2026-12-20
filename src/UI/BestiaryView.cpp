@@ -548,6 +548,23 @@ namespace SoulCollector::UI
 			a_ui.SetNextItemWidth(260.0f);
 			changed |= a_ui.SliderFloat(T("Rest before next call (seconds)"), &cfg.allyCooldown, 0.0f, 600.0f, "%.0f");
 			a_ui.Tooltip(T("How long the same soul rests after it leaves or falls before its gem can call it again."));
+			a_ui.Spacing();
+			a_ui.Text(T("What keeps the ally here"));
+			if (a_ui.RadioButton(T("Soul link"), cfg.allyUpkeep != "magicka")) {
+				cfg.allyUpkeep = "link";
+				changed = true;
+			}
+			a_ui.Tooltip(T("Costs nothing, but every blow the ally takes hurts you too. A blow that would kill you hits only the ally and destroys it. If the ally is destroyed, its soul gem shatters."));
+			a_ui.SameLine();
+			if (a_ui.RadioButton(T("Magicka"), cfg.allyUpkeep == "magicka")) {
+				cfg.allyUpkeep = "magicka";
+				changed = true;
+			}
+			a_ui.Tooltip(T("Drains your magicka every second. When you run dry the ally is destroyed and its soul gem shatters."));
+			if (cfg.allyUpkeep == "magicka") {
+				a_ui.SetNextItemWidth(260.0f);
+				changed |= a_ui.SliderFloat(T("Magicka per second"), &cfg.allyMagickaPerSecond, 0.0f, 50.0f, "%.1f");
+			}
 			a_ui.EndSection();
 			a_ui.Spacing();
 

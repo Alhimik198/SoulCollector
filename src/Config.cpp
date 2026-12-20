@@ -59,6 +59,8 @@ namespace SoulCollector
 		WriteValue(file, L"Ally", L"bEnableAlly", enableAlly ? "1" : "0");
 		WriteValue(file, L"Ally", L"fDuration", std::format("{:g}", allyDuration));
 		WriteValue(file, L"Ally", L"fCooldown", std::format("{:g}", allyCooldown));
+		WriteValue(file, L"Ally", L"sUpkeep", allyUpkeep);
+		WriteValue(file, L"Ally", L"fMagickaPerSecond", std::format("{:g}", allyMagickaPerSecond));
 	}
 
 	Config& Config::Get()
@@ -113,6 +115,12 @@ namespace SoulCollector
 			GetPrivateProfileStringW(L"Bestiary", L"sWindow", L"own", buf, 32, file.c_str());
 			windowMode = std::wstring_view(buf) == L"framework" ? "framework" : "own";
 		}
+		{
+			wchar_t buf[32]{};
+			GetPrivateProfileStringW(L"Ally", L"sUpkeep", L"link", buf, 32, file.c_str());
+			allyUpkeep = std::wstring_view(buf) == L"magicka" ? "magicka" : "link";
+		}
+		allyMagickaPerSecond = std::max(0.0f, ReadFloat(file, L"Ally", L"fMagickaPerSecond", allyMagickaPerSecond));
 		exhibitRadius = ReadFloat(file, L"Bestiary", L"fExhibitRadius", exhibitRadius);
 		uiScale = std::clamp(ReadFloat(file, L"Bestiary", L"fUIScale", uiScale), 0.5f, 3.0f);
 		{
