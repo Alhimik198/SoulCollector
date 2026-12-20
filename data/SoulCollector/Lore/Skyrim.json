@@ -1,0 +1,206 @@
+{
+ "_comment": "Lore pages for the Soul Bestiary. 'races' keys: Plugin|FormID of the race (6 hex digits). 'names' keys: exact soul name. Add your own files next to this one; later files override earlier ones.",
+ "races": {
+  "Skyrim.esm|01320A": {
+   "title": "Wolf",
+   "en": "Grey hunters of the pine forests. They rarely hunt alone, and a lone wolf is often the scout of a larger pack.",
+   "ru": "Серые охотники сосновых лесов. Редко охотятся поодиночке: одинокий волк чаще всего разведчик большой стаи."
+  },
+  "Skyrim.esm|0131E7": {
+   "title": "Bear",
+   "en": "Brown bears claim the caves and the berry slopes. Slow to anger, impossible to stop once roused.",
+   "ru": "Бурые медведи хозяйничают в пещерах и на ягодных склонах. Их нелегко разозлить, но разъярённого уже не остановить."
+  },
+  "Skyrim.esm|013200": {
+   "title": "Sabre cat",
+   "en": "Ambush predators with fangs like daggers. They wait in the tall grass of the tundra and strike from the flank.",
+   "ru": "Хищники-засадники с клыками-кинжалами. Ждут в высокой траве тундры и бьют с фланга."
+  },
+  "Skyrim.esm|013202": {
+   "title": "Snowy sabre cat",
+   "en": "The pale cousin of the sabre cat, at home on the glaciers. Its fur hides it against the snow until the last leap.",
+   "ru": "Бледный родич саблезуба, хозяин ледников. Мех прячет его в снегу до последнего прыжка."
+  },
+  "Skyrim.esm|000D53": {
+   "title": "Draugr",
+   "en": "The ancient Nord dead, bound to their barrows by old rites. They wake to guard the tombs of their masters.",
+   "ru": "Древние мёртвые норды, прикованные к курганам старыми обрядами. Пробуждаются, чтобы охранять гробницы своих господ."
+  },
+  "Skyrim.esm|0F71DC": {
+   "title": "Draugr",
+   "en": "A draugr that kept a spark of the magic it knew in life. Its voice can still shape the Thu'um.",
+   "ru": "Драугр, сохранивший искру магии, которой владел при жизни. Его голос ещё способен творить Ту'ум."
+  },
+  "Skyrim.esm|0B7998": {
+   "title": "Skeleton",
+   "en": "Bones stitched together by a necromancer's will. Without that will, they are only bones again.",
+   "ru": "Кости, скреплённые волей некроманта. Без этой воли они снова лишь кости."
+  },
+  "Skyrim.esm|013204": {
+   "title": "Spriggan",
+   "en": "Wood spirits that guard the groves. They call animals to their side and heal themselves with the forest's sap.",
+   "ru": "Лесные духи, хранители рощ. Призывают зверей себе на помощь и исцеляются соком леса."
+  },
+  "Skyrim.esm|013205": {
+   "title": "Troll",
+   "en": "Three eyes, long arms and flesh that closes its own wounds. Fire is the only thing a troll truly fears.",
+   "ru": "Три глаза, длинные руки и плоть, затягивающая собственные раны. По-настоящему тролль боится только огня."
+  },
+  "Skyrim.esm|013206": {
+   "title": "Frost troll",
+   "en": "A troll of the high peaks, larger and thicker-furred than its lowland kin. Cold does not touch it at all.",
+   "ru": "Тролль высоких вершин, крупнее и лохматее равнинного сородича. Холод ему совершенно не страшен."
+  },
+  "Skyrim.esm|0131F4": {
+   "title": "Falmer",
+   "en": "The Snow Elves, blinded and twisted by ages under the earth. They see with their ears and hunt with poisoned blades.",
+   "ru": "Снежные эльфы, ослеплённые и искажённые веками под землёй. Видят слухом и охотятся с отравленными клинками."
+  },
+  "Skyrim.esm|0131EB": {
+   "title": "Chaurus",
+   "en": "Armoured insects bred by the Falmer. They spit acid and nest in the deep caverns.",
+   "ru": "Бронированные насекомые, выведенные фалмерами. Плюются кислотой и гнездятся в глубоких пещерах."
+  },
+  "Skyrim.esm|0A5601": {
+   "title": "Chaurus reaper",
+   "en": "An old chaurus grown huge in the dark. Its venom eats through steel as easily as through flesh.",
+   "ru": "Старый хаурус, разросшийся во тьме до огромных размеров. Его яд разъедает сталь так же легко, как плоть."
+  },
+  "Skyrim.esm|0131F8": {
+   "title": "Frostbite spider",
+   "en": "Pale spiders of the cold caves. Their venom numbs before it kills, and their webs hold more than flies.",
+   "ru": "Бледные пауки холодных пещер. Их яд сначала обездвиживает, а потом убивает, и в их сети попадают не только мухи."
+  },
+  "Skyrim.esm|012E82": {
+   "title": "Dragon",
+   "en": "The firstborn of Akatosh, speaking in the Voice itself. Their souls are what the Dragonborn hungers for.",
+   "ru": "Первенцы Акатоша, говорящие самим Голосом. Именно их душ жаждет Драконорождённый."
+  },
+  "Skyrim.esm|0131EF": {
+   "title": "Dragon priest",
+   "en": "Masters of the old dragon cult, kept alive past death by their masks and their faith.",
+   "ru": "Повелители древнего драконьего культа, удерживаемые за гранью смерти масками и верой."
+  },
+  "Skyrim.esm|0131F5": {
+   "title": "Flame atronach",
+   "en": "Living fire summoned from the Daedric planes. It burns everything it touches and explodes when it falls.",
+   "ru": "Живой огонь, призванный из даэдрических планов. Сжигает всё, чего касается, и взрывается, падая."
+  },
+  "Skyrim.esm|0131F6": {
+   "title": "Frost atronach",
+   "en": "A walking glacier from Oblivion. Slow, heavy, and cold enough to freeze the air around it.",
+   "ru": "Ходячий ледник из Обливиона. Медленный, тяжёлый и такой холодный, что воздух вокруг замерзает."
+  },
+  "Skyrim.esm|0131F7": {
+   "title": "Storm atronach",
+   "en": "A storm wearing a body of floating stone. Lightning answers its every move.",
+   "ru": "Буря в теле из парящих камней. Каждое её движение отзывается молнией."
+  },
+  "Skyrim.esm|0131F3": {
+   "title": "Dwarven spider",
+   "en": "Small Dwemer automatons that still patrol the ruins. They spark with stored lightning.",
+   "ru": "Маленькие двемерские автоматоны, всё ещё патрулирующие руины. Искрят накопленной молнией."
+  },
+  "Skyrim.esm|0131F2": {
+   "title": "Dwarven sphere",
+   "en": "A Dwemer guardian that rolls out of the walls and unfolds into a soldier with blade and crossbow.",
+   "ru": "Двемерский страж, выкатывающийся из стен и раскрывающийся в воина с клинком и арбалетом."
+  },
+  "Skyrim.esm|0131F1": {
+   "title": "Dwarven centurion",
+   "en": "The greatest of the Dwemer machines, powered by steam and soul. Its breath scalds like a forge.",
+   "ru": "Величайшая из двемерских машин, движимая паром и душой. Её дыхание обжигает, как горн."
+  },
+  "Skyrim.esm|0131FB": {
+   "title": "Hagraven",
+   "en": "Witches who traded their humanity for power. Half woman, half bird, wholly cruel.",
+   "ru": "Ведьмы, сменявшие человечность на силу. Наполовину женщины, наполовину птицы и целиком жестокие."
+  },
+  "Skyrim.esm|0131F9": {
+   "title": "Giant",
+   "en": "Herders of mammoths who wander the plains. Peaceful unless their herd or their fire is threatened.",
+   "ru": "Пастухи мамонтов, кочующие по равнинам. Мирные, пока не тронешь их стадо или костёр."
+  },
+  "Skyrim.esm|0131FF": {
+   "title": "Mammoth",
+   "en": "The great beasts of the tundra, tended by giants. Their tusks are prized and their charge is deadly.",
+   "ru": "Огромные звери тундры, которых пасут великаны. Их бивни ценятся, а их натиск смертелен."
+  },
+  "Skyrim.esm|0131ED": {
+   "title": "Elk",
+   "en": "Proud deer of the northern forests. Quick to flee, but a cornered elk can kill with its antlers.",
+   "ru": "Гордые олени северных лесов. Быстро убегают, но загнанный лось может убить рогами."
+  },
+  "Skyrim.esm|0CF89B": {
+   "title": "Deer",
+   "en": "Shy grazers of the meadows. Hunters prize their hides and their meat.",
+   "ru": "Пугливые травоядные лугов. Охотники ценят их шкуры и мясо."
+  },
+  "Skyrim.esm|109C7C": {
+   "title": "Fox",
+   "en": "Clever scavengers with a taste for stolen chickens. Some say a fox can lead you to treasure.",
+   "ru": "Хитрые падальщики, неравнодушные к краденым курам. Говорят, лиса может привести к сокровищу."
+  },
+  "Skyrim.esm|0131FC": {
+   "title": "Horker",
+   "en": "Tusked beasts of the frozen shores, all blubber and temper.",
+   "ru": "Клыкастые звери ледяных берегов: сплошной жир и дурной нрав."
+  },
+  "Skyrim.esm|0BA545": {
+   "title": "Mudcrab",
+   "en": "Shore scuttlers with hard shells and harder claws. Easy prey, until there are three of them.",
+   "ru": "Береговые ползуны с крепким панцирем и ещё более крепкими клешнями. Лёгкая добыча, пока их не трое."
+  },
+  "Skyrim.esm|013201": {
+   "title": "Skeever",
+   "en": "Rats grown to the size of dogs, carriers of every disease in Tamriel.",
+   "ru": "Крысы размером с собаку, разносчики всех болезней Тамриэля."
+  },
+  "Skyrim.esm|013208": {
+   "title": "Wispmother",
+   "en": "A spirit of the cold mists, attended by glowing wisps. She splits into shades when pressed.",
+   "ru": "Дух холодных туманов в окружении светящихся огоньков. Под натиском распадается на тени."
+  },
+  "Skyrim.esm|0131FE": {
+   "title": "Ice wraith",
+   "en": "A serpent of living frost that flickers in and out of sight above the snow.",
+   "ru": "Змей из живого инея, мерцающий над снегом то видимый, то нет."
+  },
+  "Skyrim.esm|0131FA": {
+   "title": "Goat",
+   "en": "Sure-footed climbers of the crags, and the pride of every farmer's pen.",
+   "ru": "Ловкие скалолазы утёсов и гордость любого фермерского загона."
+  },
+  "Skyrim.esm|013203": {
+   "title": "Slaughterfish",
+   "en": "Teeth with a fish attached. Every river and lake in Skyrim has a few.",
+   "ru": "Зубы, к которым приделана рыба. Есть в каждой реке и озере Скайрима."
+  },
+  "Skyrim.esm|0131EE": {
+   "title": "Dog",
+   "en": "Loyal companions of farmers and hunters alike.",
+   "ru": "Верные спутники и фермеров, и охотников."
+  },
+  "Skyrim.esm|0131FD": {
+   "title": "Horse",
+   "en": "Sturdy Skyrim horses, bred to climb mountain trails.",
+   "ru": "Выносливые скайримские лошади, выведенные для горных троп."
+  },
+  "Skyrim.esm|06DC99": {
+   "title": "Hare",
+   "en": "Quick, white and always just out of reach.",
+   "ru": "Быстрый, белый и всегда чуть дальше, чем рука."
+  },
+  "Skyrim.esm|0A919D": {
+   "title": "Chicken",
+   "en": "The most dangerous animal in Skyrim, if you ask the guards of Riverwood.",
+   "ru": "Самое опасное животное Скайрима, если спросить стражу Ривервуда."
+  },
+  "Skyrim.esm|04E785": {
+   "title": "Cow",
+   "en": "Patient animals that farmers trust more than their neighbours.",
+   "ru": "Терпеливые животные, которым фермеры доверяют больше, чем соседям."
+  }
+ },
+ "names": {}
+}

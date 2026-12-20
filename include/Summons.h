@@ -8,39 +8,74 @@ namespace SoulCollector
 	{
 		kMemory,   // from a gem, frozen ghost for a while (bEnableAlly = 0)
 		kAlly,     // from a gem, fights for the player
-		kExhibit,  // from the bestiary, free, never fights
+		kExhibit,  // from the bestiary, free, never fights, stays near the player
+		kHall,     // an exhibit pinned in place: the Hall of Souls, stays when the player leaves
 	};
+
+	enum class Behavior : std::uint8_t
+	{
+		kStand,   // exhibit, hall: frozen, optionally in a pose
+		kFollow,  // exhibit, ally: walks after the player
+		kWander,  // hall: lives around its spot
+		kWait,    // ally: holds its position, still fights
+	};
+
+	struct Pose
+	{
+		const char* name;  // English, translated by Lang::T
+		RE::FormID  idle;  // Skyrim.esm idle, 0 = none
+	};
+	// Poses for humanoid souls; creatures have no idles for these.
+	inline constexpr std::array<Pose, 10> kPoses{ {
+		{ "No pose", 0 },
+		{ "Kneel", 0x0E8E51 },
+		{ "Pray", 0x0F11E5 },
+		{ "Blessing", 0x0F11ED },
+		{ "Meditate", 0x0F6CBD },
+		{ "Sit cross-legged", 0x0C4EFB },
+		{ "Wounded", 0x0D873A },
+		{ "Arms crossed", 0x0FF7F4 },
+		{ "Warm hands", 0x019793 },
+		{ "Examine", 0x075C3D },
+	} };
 
 	struct SummonInfo
 	{
-		RE::FormID    formID{ 0 };
-		std::string   name;
-		SummonKind    kind{ SummonKind::kExhibit };
-		bool          following{ false };
-		float         remaining{ -1.0f };  // seconds, -1 = no limit
+		RE::FormID  formID{ 0 };
+		std::string name;
+		SummonKind  kind{ SummonKind::kExhibit };
+		Behavior    behavior{ Behavior::kStand };
+		int         pose{ 0 };
+		bool        aggressive{ false };
+		bool        isNPC{ false };
+		float       remaining{ -1.0f };  // seconds, -1 = no limit
+		std::string place;               // hall: where it stands
 	};
 
-	// All souls called into the world: memories, allies and bestiary exhibits. Main thread only.
+	// All souls called into the world. Main thread only, except Published().
 	class Summons
 	{
 	public:
 		static constexpr std::uint32_t kRecordType = 'SUMN';
-		static constexpr std::uint32_t kRecordVersion = 2;
+		static constexpr std::uint32_t kRecordVersion = 3;
 
 		static Summons& Get();
 
-		void CallFromGem(const SoulRecipe& a_recipe);   // ally or memory, by config
-		bool SummonExhibit(const SoulRecipe& a_recipe); // false when the limit is reached
-		void SetFollowing(RE::FormID a_id, bool a_follow);
-		void ToggleInSight();                           // the exhibit under the crosshair
+		void CallFromGem(const SoulRecipe& a_recipe);    // ally or memory, by config
+		bool SummonExhibit(const SoulRecipe& a_recipe);  // false when the limit is reached or one is already out
+		void SetBehavior(RE::FormID a_id, Behavior a_behavior);
+		void SetPose(RE::FormID a_id, int a_pose);
+		void SetAggressive(RE::FormID a_id, bool a_aggressive);
+		void Pin(RE::FormID a_id);                       // exhibit -> Hall of Souls, stays where it stands
+		void ToggleInSight();                            // the summon under the crosshair: its main two behaviors
 		void Dismiss(RE::FormID a_id);
-		void DismissAll();
-		void ClearMemories();                           // before saving
+		void DismissAll();                               // everything except the Hall of Souls
+		void ClearMemories();                            // before saving
 
 		void Tick(float a_delta);
 		void TickCooldowns(float a_delta);
 
-		[[nodiscard]] bool HasExhibit(const std::string& a_name) const;
+		[[nodiscard]] bool HasExhibit(const std::string& a_name, bool a_hall) const;
 		[[nodiscard]] bool IsSummon(const RE::TESObjectREFR* a_ref) const;
 		[[nodiscard]] std::vector<SummonInfo> List() const;       // main thread
 		[[nodiscard]] std::vector<SummonInfo> Published() const;  // any thread: copy refreshed every tick
@@ -56,37 +91,37 @@ namespace SoulCollector
 			RE::ObjectRefHandle handle;
 			SoulRecipe          recipe;
 			SummonKind          kind{ SummonKind::kExhibit };
-			bool                following{ false };
+			Behavior            behavior{ Behavior::kStand };
+			int                 pose{ 0 };
+			bool                aggressive{ false };
 			float               elapsed{ 0.0f };
 			bool                dressed{ false };
 			bool                shaded{ false };
+			bool                loaded{ false };
 			float               deadFor{ 0.0f };
 			float               sinceUpkeep{ 0.0f };
-			int                 ring{ -1 };  // exhibit place around the player
+			int                 ring{ -1 };      // exhibit place around the player
+			std::string         place;           // hall: cell or location name
+			int                 poseStage{ 0 };  // 1 = idle pending, 2 = freezing pending
+			float               poseTimer{ 0.0f };
 		};
 
-		struct Pending
-		{
-			RE::FormID  formID{ 0 };
-			SoulRecipe  recipe;
-			SummonKind  kind{ SummonKind::kExhibit };
-			bool        following{ false };
-			float       elapsed{ 0.0f };
-		};
-
-		RE::Actor* Place(const SoulRecipe& a_recipe, float a_angleOffset, float a_distance, float a_maxScale);
-		void       ApplyKind(RE::Actor* a_actor, Slot& a_slot, bool a_fresh);
-		void       MakeAlly(RE::Actor* a_actor, const SoulRecipe& a_recipe);
-		void       MakeExhibit(RE::Actor* a_actor);
+		RE::Actor* Place(const SoulRecipe& a_recipe, float a_angleOffset, float a_distance, float a_maxScale, bool a_persist);
+		void       Setup(RE::Actor* a_actor, Slot& a_slot);  // once, on creation
+		void       Apply(RE::Actor* a_actor, Slot& a_slot);  // behavior and pose; again whenever the 3D reloads
 		void       SyncAllyHealth(RE::Actor* a_actor);
 		void       Remove(Slot& a_slot);
+		Slot*      Find(RE::FormID a_id);
 		static void Dress(RE::Actor* a_actor, const SoulRecipe& a_recipe);
-		static void KeepFollowing(RE::Actor* a_actor, bool a_force);
 		static void Neutralize(RE::Actor* a_actor);
+		static void Follow(RE::Actor* a_actor, bool a_force);
+		static void UsePackage(RE::Actor* a_actor, RE::FormID a_package);
 		int        FreeExhibitIndex() const;
+		float      Limit(const Slot& a_slot) const;
 
 		std::vector<Slot>            slots_;
-		std::vector<Pending>         pending_;
+		std::vector<Slot>            pending_;    // from the co-save, adopted after the game has loaded
+		std::vector<RE::FormID>      pendingIDs_;
 		std::map<std::string, float> cooldowns_;  // soul name -> seconds until it can be called from a gem again
 		mutable std::mutex           publishedMutex_;
 		std::vector<SummonInfo>      published_;

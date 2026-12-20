@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <numbers>
 #include <charconv>
+#include <fstream>
 #include <thread>
 #include <filesystem>
 #include <format>

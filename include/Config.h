@@ -26,6 +26,8 @@ namespace SoulCollector
 		std::uint32_t orderKey{ 0 };
 		std::uint32_t dismissKey{ 0 };
 		int           maxExhibits{ 10 };
+		int           maxHall{ 100 };
+		std::string   windowMode{ "own" };  // own | framework (SKSE Menu Framework window, when installed)
 		float         exhibitRadius{ 200.0f };
 		std::string   language{ "en" };
 		float         uiScale{ 1.0f };

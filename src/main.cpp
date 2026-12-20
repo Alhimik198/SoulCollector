@@ -6,6 +6,7 @@
 #include "Bestiary.h"
 #include "Lang.h"
 #include "UI/Ui.h"
+#include "Lore.h"
 
 namespace
 {
@@ -113,7 +114,7 @@ namespace
 				}
 				if (UI::IsOpen()) {
 					// Our own window: Escape or the bestiary key closes it, unless the user is typing.
-					if (!UI::UsesMenuFramework() && !UI::OverlayHost::WantsTextInput() && (key == 0x01 || key == cfg.bestiaryKey)) {
+					if (UI::OverlayHost::IsOpen() && !UI::OverlayHost::WantsTextInput() && (key == 0x01 || key == cfg.bestiaryKey)) {
 						UI::Close();
 					}
 					continue;
@@ -243,6 +244,7 @@ namespace
 			} else {
 				logger::error("SoulsTrapped event source not found");
 			}
+			SoulCollector::Lore::Load();
 			SoulCollector::UI::Install();
 		}
 	}

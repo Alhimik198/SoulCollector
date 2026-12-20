@@ -4,6 +4,7 @@
 #include "Config.h"
 #include "Lang.h"
 #include "Summons.h"
+#include "Lore.h"
 
 namespace SoulCollector::UI
 {
@@ -38,7 +39,7 @@ namespace SoulCollector::UI
 			return s;
 		}
 
-		bool g_useMenuFramework = false;
+		bool g_hasFramework = false;
 
 		std::string Lower(std::string_view a_text)
 		{
@@ -261,6 +262,19 @@ namespace SoulCollector::UI
 			a_ui.EndSection();
 			a_ui.Spacing();
 
+			if (const auto lore = Lore::For(r); !lore.empty()) {
+				a_ui.BeginSection(T("Lore"));
+				a_ui.Text(lore.c_str());
+				a_ui.EndSection();
+				a_ui.Spacing();
+			}
+			a_ui.BeginSection(T("Field notes"));
+			for (const auto& line : Lore::FieldNotes(r)) {
+				a_ui.Text(line.c_str());
+			}
+			a_ui.EndSection();
+			a_ui.Spacing();
+
 			const bool shown = a_onDisplay.contains(e.key);
 			const bool full = static_cast<int>(a_onDisplay.size()) >= Config::Get().maxExhibits;
 			if (shown) {
@@ -304,51 +318,153 @@ namespace SoulCollector::UI
 			a_ui.EndChild();
 		}
 
-		// ---- On display tab ------------------------------------------------------------------------
+		// ---- On display / Hall tabs ---------------------------------------------------------------------
+
+		void Queue(std::function<void()> a_fn)
+		{
+			SKSE::GetTaskInterface()->AddTask(std::move(a_fn));
+		}
+
+		void PoseButton(Ui& a_ui, const SummonInfo& a_s)
+		{
+			if (!a_s.isNPC || a_s.behavior != Behavior::kStand) {
+				return;
+			}
+			const auto label = std::format("{}: {}###pose", T("Pose"), T(kPoses[static_cast<std::size_t>(a_s.pose)].name));
+			if (a_ui.SmallButton(label.c_str())) {
+				const auto id = a_s.formID;
+				const int  next = (a_s.pose + 1) % static_cast<int>(kPoses.size());
+				Queue([id, next]() { Summons::Get().SetPose(id, next); });
+			}
+			a_ui.Tooltip(T("Click to try the next pose. The exhibit takes it and holds it."));
+			a_ui.SameLine();
+		}
+
+		void BehaviorButton(Ui& a_ui, const SummonInfo& a_s, Behavior a_a, const char* a_aLabel, const char* a_aTip, Behavior a_b,
+			const char* a_bLabel, const char* a_bTip)
+		{
+			const bool isA = a_s.behavior == a_a;
+			if (a_ui.SmallButton(T(isA ? a_bLabel : a_aLabel))) {
+				const auto id = a_s.formID;
+				const auto to = isA ? a_b : a_a;
+				Queue([id, to]() { Summons::Get().SetBehavior(id, to); });
+			}
+			a_ui.Tooltip(T(isA ? a_bTip : a_aTip));
+			a_ui.SameLine();
+		}
+
+		void DismissButton(Ui& a_ui, const SummonInfo& a_s)
+		{
+			if (a_ui.SmallButton(T("Dismiss"))) {
+				const auto id = a_s.formID;
+				Queue([id]() { Summons::Get().Dismiss(id); });
+			}
+		}
+
+		const char* BehaviorName(Behavior a_b)
+		{
+			switch (a_b) {
+			case Behavior::kFollow:
+				return "Following you";
+			case Behavior::kWander:
+				return "Wandering";
+			case Behavior::kWait:
+				return "Waiting";
+			default:
+				return "Standing still";
+			}
+		}
 
 		void DrawOnDisplayTab(Ui& a_ui)
 		{
 			const auto  list = Summons::Get().Published();
 			const auto& cfg = Config::Get();
 			const int   exhibits = static_cast<int>(std::ranges::count_if(list, [](const SummonInfo& s) { return s.kind == SummonKind::kExhibit; }));
-			a_ui.Hint(T("Everything you have called into the world. Exhibits come from the bestiary and only stand or follow; an ally comes from a soul gem and fights for you."));
+			a_ui.Hint(T("Souls you have called that travel with you. Exhibits come from the bestiary and never fight; an ally comes from a soul gem and fights for you. Pin an exhibit to leave it standing where it is, in your Hall of Souls."));
 			a_ui.Spacing();
 			a_ui.TextTone(Tone::kAccent, std::format("{}: {} / {}", T("Exhibits"), exhibits, cfg.maxExhibits).c_str());
-			if (list.empty()) {
+			const bool any = std::ranges::any_of(list, [](const SummonInfo& s) { return s.kind != SummonKind::kHall; });
+			if (!any) {
 				a_ui.Spacing();
 				a_ui.Hint(T("Nobody is here yet. Open the Bestiary tab, pick an entry and press Summon exhibit."));
 				return;
 			}
 			a_ui.SameLine();
 			if (a_ui.SmallButton(T("Dismiss all"))) {
-				SKSE::GetTaskInterface()->AddTask([]() { Summons::Get().DismissAll(); });
+				Queue([]() { Summons::Get().DismissAll(); });
 			}
-			a_ui.Tooltip(T("Removes every exhibit, memory and ally at once."));
+			a_ui.Tooltip(T("Removes every exhibit, memory and ally travelling with you. The Hall of Souls stays."));
 			a_ui.Spacing();
 			int i = 0;
 			for (const auto& s : list) {
+				if (s.kind == SummonKind::kHall) {
+					continue;
+				}
 				a_ui.PushID(i++);
-				const char* kind = s.kind == SummonKind::kAlly ? T("Ally") : s.kind == SummonKind::kMemory ? T("Memory") : T("Exhibit");
-				std::string sub = kind;
-				if (s.kind == SummonKind::kExhibit) {
-					sub += std::format("  ·  {}", T(s.following ? "Following you" : "Standing still"));
+				std::string sub = s.kind == SummonKind::kAlly ? T("Ally") : s.kind == SummonKind::kMemory ? T("Memory") : T("Exhibit");
+				if (s.kind != SummonKind::kMemory) {
+					sub += std::format("  ·  {}", T(BehaviorName(s.behavior)));
+				}
+				if (s.kind == SummonKind::kAlly) {
+					sub += std::format("  ·  {}", T(s.aggressive ? "Aggressive" : "Defensive"));
 				}
 				if (s.remaining >= 0.0f) {
 					sub += std::format("  ·  {:.0f} s", s.remaining);
 				}
 				a_ui.Card("row", s.name.c_str(), sub.c_str(), "", false, s.kind == SummonKind::kAlly, false);
-				const auto id = s.formID;
 				if (s.kind == SummonKind::kExhibit) {
-					if (a_ui.SmallButton(T(s.following ? "Stand here" : "Follow me"))) {
-						const bool follow = !s.following;
-						SKSE::GetTaskInterface()->AddTask([id, follow]() { Summons::Get().SetFollowing(id, follow); });
+					BehaviorButton(a_ui, s, Behavior::kStand, "Stand here", "The exhibit stops and stays frozen where it is.", Behavior::kFollow,
+						"Follow me", "The exhibit walks after you. It still never fights.");
+					PoseButton(a_ui, s);
+					if (a_ui.SmallButton(T("Pin to Hall"))) {
+						const auto id = s.formID;
+						Queue([id]() { Summons::Get().Pin(id); });
 					}
-					a_ui.Tooltip(s.following ? T("The exhibit stops and stays frozen where it is.") : T("The exhibit walks after you. It still never fights."));
+					a_ui.Tooltip(T("Leaves this exhibit here for good: it stays when you go away and waits for you when you come back. Best done in your home."));
+					a_ui.SameLine();
+				} else if (s.kind == SummonKind::kAlly) {
+					BehaviorButton(a_ui, s, Behavior::kFollow, "Follow me", "The ally walks after you and joins your fights.", Behavior::kWait,
+						"Wait here", "The ally holds this spot. It still defends itself and fights enemies that come close.");
+					if (a_ui.SmallButton(T(s.aggressive ? "Defensive" : "Aggressive"))) {
+						const auto id = s.formID;
+						const bool to = !s.aggressive;
+						Queue([id, to]() { Summons::Get().SetAggressive(id, to); });
+					}
+					a_ui.Tooltip(s.aggressive ? T("Defensive: fights only when you or it are attacked.") :
+					                            T("Aggressive: attacks your enemies on sight, before they attack you."));
 					a_ui.SameLine();
 				}
-				if (a_ui.SmallButton(T("Dismiss"))) {
-					SKSE::GetTaskInterface()->AddTask([id]() { Summons::Get().Dismiss(id); });
+				DismissButton(a_ui, s);
+				a_ui.Spacing();
+				a_ui.PopID();
+			}
+		}
+
+		void DrawHallTab(Ui& a_ui)
+		{
+			const auto  list = Summons::Get().Published();
+			const auto& cfg = Config::Get();
+			const int   halls = static_cast<int>(std::ranges::count_if(list, [](const SummonInfo& s) { return s.kind == SummonKind::kHall; }));
+			a_ui.Hint(T("Exhibits you pinned in place. They stay where you left them, even after you leave and come back, and live there: standing in a pose or wandering around their spot. To add one, summon an exhibit, walk it where you want it and press Pin to Hall on the On display tab."));
+			a_ui.Spacing();
+			a_ui.TextTone(Tone::kAccent, std::format("{}: {} / {}", T("Hall of Souls"), halls, cfg.maxHall).c_str());
+			a_ui.Spacing();
+			if (halls == 0) {
+				a_ui.Hint(T("The hall is empty."));
+				return;
+			}
+			int i = 0;
+			for (const auto& s : list) {
+				if (s.kind != SummonKind::kHall) {
+					continue;
 				}
+				a_ui.PushID(i++);
+				const auto sub = std::format("{}  ·  {}", s.place, T(BehaviorName(s.behavior)));
+				a_ui.Card("hall", s.name.c_str(), sub.c_str(), "", false, false, false);
+				BehaviorButton(a_ui, s, Behavior::kStand, "Stand", "Stands still on its spot, in its pose.", Behavior::kWander, "Wander",
+					"Lives around its spot: walks, looks around, sits down. It never leaves the place.");
+				PoseButton(a_ui, s);
+				DismissButton(a_ui, s);
 				a_ui.Spacing();
 				a_ui.PopID();
 			}
@@ -412,14 +528,12 @@ namespace SoulCollector::UI
 				changed = true;
 			}
 			a_ui.Tooltip(T("A frozen ghost of the soul that stands in front of you for a short while. It cannot fight."));
-			if (cfg.enableAlly) {
-				a_ui.SetNextItemWidth(260.0f);
-				changed |= a_ui.SliderFloat(T("Ally stays (seconds)"), &cfg.allyDuration, 10.0f, 600.0f, "%.0f");
-				a_ui.Tooltip(T("After this time the ally returns to its gem."));
-				a_ui.SetNextItemWidth(260.0f);
-				changed |= a_ui.SliderFloat(T("Rest before next call (seconds)"), &cfg.allyCooldown, 0.0f, 600.0f, "%.0f");
-				a_ui.Tooltip(T("How long the same soul rests after it leaves or falls."));
-			}
+			a_ui.SetNextItemWidth(260.0f);
+			changed |= a_ui.SliderFloat(T("Ally stays (seconds)"), &cfg.allyDuration, 0.0f, 900.0f, cfg.allyDuration <= 0.0f ? T("until dismissed") : "%.0f");
+			a_ui.Tooltip(T("After this time the ally returns to its gem. Drag fully left: it stays until it falls or you dismiss it."));
+			a_ui.SetNextItemWidth(260.0f);
+			changed |= a_ui.SliderFloat(T("Rest before next call (seconds)"), &cfg.allyCooldown, 0.0f, 600.0f, "%.0f");
+			a_ui.Tooltip(T("How long the same soul rests after it leaves or falls before its gem can call it again."));
 			a_ui.EndSection();
 			a_ui.Spacing();
 
@@ -431,6 +545,26 @@ namespace SoulCollector::UI
 			a_ui.EndSection();
 			a_ui.Spacing();
 
+			a_ui.SetNextItemWidth(260.0f);
+			changed |= a_ui.SliderInt(T("Hall of Souls places"), &cfg.maxHall, 1, 500);
+			a_ui.Tooltip(T("How many exhibits can be pinned in place across the world."));
+			if (g_hasFramework) {
+				a_ui.Spacing();
+				a_ui.BeginSection(T("Window"));
+				if (a_ui.RadioButton(T("Styled window"), cfg.windowMode != "framework")) {
+					cfg.windowMode = "own";
+					changed = true;
+				}
+				a_ui.Tooltip(T("The bestiary key opens Soul Collector's own window."));
+				a_ui.SameLine();
+				if (a_ui.RadioButton(T("SKSE Menu Framework window"), cfg.windowMode == "framework")) {
+					cfg.windowMode = "framework";
+					changed = true;
+				}
+				a_ui.Tooltip(T("The bestiary key opens a window drawn by SKSE Menu Framework, in its theme. The bestiary is in the framework's menu either way."));
+				a_ui.EndSection();
+			}
+			a_ui.Spacing();
 			a_ui.BeginSection(T("Language"));
 			if (a_ui.RadioButton("English", !Lang::IsRussian())) {
 				cfg.language = "en";
@@ -472,9 +606,14 @@ namespace SoulCollector::UI
 				DrawBestiaryTab(a_ui, s);
 				a_ui.EndTabItem();
 			}
-			const auto shown = Summons::Get().Published().size();
+			const auto shown = std::ranges::count_if(Summons::Get().Published(), [](const SummonInfo& x) { return x.kind != SummonKind::kHall; });
 			if (a_ui.BeginTabItem(std::format("{} ({})###tab-display", T("On display"), shown).c_str())) {
 				DrawOnDisplayTab(a_ui);
+				a_ui.EndTabItem();
+			}
+			const auto halls = std::ranges::count_if(Summons::Get().Published(), [](const SummonInfo& x) { return x.kind == SummonKind::kHall; });
+			if (a_ui.BeginTabItem(std::format("{} ({})###tab-hall", T("Hall of Souls"), halls).c_str())) {
+				DrawHallTab(a_ui);
 				a_ui.EndTabItem();
 			}
 			if (a_ui.BeginTabItem(std::format("{}###tab-settings", T("Settings")).c_str())) {
@@ -507,29 +646,29 @@ namespace SoulCollector::UI
 
 	void Install()
 	{
-		g_useMenuFramework = MenuFrameworkHost::Install();
-		if (!g_useMenuFramework) {
-			OverlayHost::Install();
-		}
-		logger::info("Bestiary UI: {}", g_useMenuFramework ? "SKSE Menu Framework" : "own overlay");
+		// Our window always; SKSE Menu Framework, when present, adds its menu section and an optional window.
+		g_hasFramework = MenuFrameworkHost::Install();
+		OverlayHost::Install();
+		logger::info("Bestiary UI: own window{}", g_hasFramework ? " + SKSE Menu Framework" : "");
 	}
 
-	bool UsesMenuFramework() { return g_useMenuFramework; }
+	bool UsesMenuFramework() { return g_hasFramework && Config::Get().windowMode == "framework"; }
 
 	void Open()
 	{
-		g_useMenuFramework ? MenuFrameworkHost::SetOpen(true) : OverlayHost::SetOpen(true);
+		UsesMenuFramework() ? MenuFrameworkHost::SetOpen(true) : OverlayHost::SetOpen(true);
 	}
 
 	void Close()
 	{
 		State().capture = CaptureTarget::kNone;
-		g_useMenuFramework ? MenuFrameworkHost::SetOpen(false) : OverlayHost::SetOpen(false);
+		MenuFrameworkHost::SetOpen(false);
+		OverlayHost::SetOpen(false);
 	}
 
 	bool IsOpen()
 	{
-		return g_useMenuFramework ? MenuFrameworkHost::IsOpen() : OverlayHost::IsOpen();
+		return MenuFrameworkHost::IsOpen() || OverlayHost::IsOpen();
 	}
 
 	void Toggle()

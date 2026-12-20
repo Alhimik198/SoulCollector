@@ -74,6 +74,7 @@ function(sc_add_deploy a_dir a_label)
         TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${a_dir}"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${PROJECT_NAME}>" "${a_dir}/$<TARGET_FILE_NAME:${PROJECT_NAME}>"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/data/SoulCollector" "${a_dir}/SoulCollector"
         COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/config/SoulCollector.ini -DDST=${a_dir}/SoulCollector.ini -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CopyIfMissing.cmake"
         COMMENT "Deploying SoulCollector ${PROJECT_VERSION} (${a_label}) to ${a_dir}"
         VERBATIM)

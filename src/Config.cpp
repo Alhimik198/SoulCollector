@@ -54,6 +54,8 @@ namespace SoulCollector
 		WriteValue(file, L"Bestiary", L"iDismissKey", std::to_string(dismissKey));
 		WriteValue(file, L"Bestiary", L"iMaxExhibits", std::to_string(maxExhibits));
 		WriteValue(file, L"Bestiary", L"sLanguage", language);
+		WriteValue(file, L"Bestiary", L"sWindow", windowMode);
+		WriteValue(file, L"Bestiary", L"iMaxHall", std::to_string(maxHall));
 		WriteValue(file, L"Ally", L"bEnableAlly", enableAlly ? "1" : "0");
 		WriteValue(file, L"Ally", L"fDuration", std::format("{:g}", allyDuration));
 		WriteValue(file, L"Ally", L"fCooldown", std::format("{:g}", allyCooldown));
@@ -99,12 +101,18 @@ namespace SoulCollector
 		enableAlly = ReadBool(file, L"Ally", L"bEnableAlly", enableAlly);
 		statMultiplier = ReadFloat(file, L"Ally", L"fStatMultiplier", statMultiplier);
 		maxAllyScale = ReadFloat(file, L"Ally", L"fMaxAllyScale", maxAllyScale);
-		allyDuration = ReadFloat(file, L"Ally", L"fDuration", allyDuration);
+		allyDuration = std::max(0.0f, ReadFloat(file, L"Ally", L"fDuration", allyDuration));
 		allyCooldown = ReadFloat(file, L"Ally", L"fCooldown", allyCooldown);
 		bestiaryKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iBestiaryKey", static_cast<int>(bestiaryKey), file.c_str()));
 		orderKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iOrderKey", static_cast<int>(orderKey), file.c_str()));
 		dismissKey = static_cast<std::uint32_t>(GetPrivateProfileIntW(L"Bestiary", L"iDismissKey", static_cast<int>(dismissKey), file.c_str()));
 		maxExhibits = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Bestiary", L"iMaxExhibits", maxExhibits, file.c_str())), 1, 50);
+		maxHall = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Bestiary", L"iMaxHall", maxHall, file.c_str())), 1, 500);
+		{
+			wchar_t buf[32]{};
+			GetPrivateProfileStringW(L"Bestiary", L"sWindow", L"own", buf, 32, file.c_str());
+			windowMode = std::wstring_view(buf) == L"framework" ? "framework" : "own";
+		}
 		exhibitRadius = ReadFloat(file, L"Bestiary", L"fExhibitRadius", exhibitRadius);
 		uiScale = std::clamp(ReadFloat(file, L"Bestiary", L"fUIScale", uiScale), 0.5f, 3.0f);
 		{
