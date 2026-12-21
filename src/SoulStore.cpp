@@ -249,23 +249,31 @@ namespace SoulCollector
 				}
 			}
 		}
-		std::vector<std::pair<RE::TESBoundObject*, RE::ExtraDataList*>> hits;
+		RE::TESBoundObject* obj = nullptr;
+		RE::ExtraDataList*  list = nullptr;
 		ForEachPlayerGemList([&](RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_list) {
-			if (const char* n = NameOf(a_list); n && keys.contains(n) && hits.empty()) {
-				hits.emplace_back(a_entry->object, a_list);
+			if (const char* n = NameOf(a_list); !obj && n && keys.contains(n)) {
+				obj = a_entry->object;
+				list = a_list;
 			}
 		});
 		auto* player = RE::PlayerCharacter::GetSingleton();
-		for (auto& [obj, list] : hits) {
+		const bool found = obj && list && player;
+		if (found) {
+			// Strip the soul and the name first: whatever happens next, the gem no longer carries this soul.
+			list->RemoveByType(RE::ExtraDataType::kSoul);
+			list->RemoveByType(RE::ExtraDataType::kTextDisplayData);
+			logger::info("Shattering gem {:08X}: removing it", obj->GetFormID());
 			player->RemoveItem(obj, 1, RE::ITEM_REMOVE_REASON::kRemove, list, nullptr);
+			logger::info("Shattering gem: removed");
 		}
 		std::lock_guard lock(mutex_);
 		for (const auto& key : keys) {
 			recipes_.erase(key);
 			inPlayer_.erase(key);
-			logger::info("Gem '{}' shattered with its ally{}", key, hits.empty() ? " (not in the inventory)" : "");
+			logger::info("Gem '{}' shattered with its ally{}", key, found ? "" : " (not in the inventory)");
 		}
-		return !hits.empty();
+		return found;
 	}
 
 	void SoulStore::SweepEmptied()

@@ -251,7 +251,8 @@ namespace SoulCollector
 		}
 		a_slot.shattered = true;
 		logger::info("Ally '{}' destroyed ({}), its gem shatters", a_slot.recipe.name, a_why);
-		SoulStore::Get().DestroyGemOf(a_slot.recipe);
+		// Not here, in the middle of removing the ally: on a task of its own once that is over.
+		SKSE::GetTaskInterface()->AddTask([recipe = a_slot.recipe]() { SoulStore::Get().DestroyGemOf(recipe); });
 		Notify(std::format("{}: {}", a_slot.recipe.name, Lang::T(a_message)));
 	}
 
