@@ -252,9 +252,9 @@ namespace SoulCollector::UI
 			a_ui.Row(T("Race"), r.raceName.empty() ? "?" : r.raceName.c_str());
 			a_ui.Row(T("Level"), std::to_string(r.level).c_str());
 			a_ui.Row(T("Souls taken"), std::to_string(e.count).c_str());
-			a_ui.Row(T("First caught"), std::format("{} {:.0f}", T("day"), e.firstDay).c_str());
+			a_ui.Row(T("First caught"), std::format("{} {:.0f}", T("day"), std::floor(e.firstDay) + 1.0f).c_str());
 			if (e.count > 1) {
-				a_ui.Row(T("Last caught"), std::format("{} {:.0f}", T("day"), e.lastDay).c_str());
+				a_ui.Row(T("Last caught"), std::format("{} {:.0f}", T("day"), std::floor(e.lastDay) + 1.0f).c_str());
 			}
 			if (!r.location.empty()) {
 				a_ui.Row(T("Where"), r.location.c_str());
