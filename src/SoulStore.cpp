@@ -271,7 +271,7 @@ namespace SoulCollector
 		for (const auto& key : keys) {
 			recipes_.erase(key);
 			inPlayer_.erase(key);
-			logger::info("Gem '{}' shattered with its ally{}", key, found ? "" : " (not in the inventory)");
+			logger::info("Gem '{}' shattered: its soul was called{}", key, found ? "" : " (not in the inventory)");
 		}
 		return found;
 	}

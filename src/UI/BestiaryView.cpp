@@ -586,12 +586,12 @@ namespace SoulCollector::UI
 			HotkeyRow(a_ui, a_s, "Open the bestiary", "Opens this window.", CaptureTarget::kBestiary);
 			HotkeyRow(a_ui, a_s, "Call the ally from a gem", "In the inventory: calls the soul of the highlighted named soul gem. Anywhere else: the soul you caught last.", CaptureTarget::kGem);
 			HotkeyRow(a_ui, a_s, "Order the one in sight", "Look at a soul you called and press. Ally: follow / wait here. Exhibit: stand / follow. Hall of Souls: stand / wander.", CaptureTarget::kOrder);
-			HotkeyRow(a_ui, a_s, "Dismiss everyone", "Sends away every exhibit and ally around you (not the Hall of Souls). An ally's soul gem shatters when it leaves.", CaptureTarget::kDismiss);
+			HotkeyRow(a_ui, a_s, "Dismiss everyone", "Sends away every exhibit and ally around you (not the Hall of Souls). An ally that leaves is gone for good.", CaptureTarget::kDismiss);
 			a_ui.EndSection();
 			a_ui.Spacing();
 
 			a_ui.BeginSection(T("Ally from a soul gem"));
-			a_ui.Hint(T("A named soul gem calls its soul as an ally that fights for you with its own health and skills. A gem gives one call: when the ally leaves, for any reason, the gem shatters."));
+			a_ui.Hint(T("A named soul gem calls its soul as an ally that fights for you with its own health and skills. A gem gives one call: it shatters the moment the soul answers, and when the ally leaves it is gone for good."));
 			a_ui.Spacing();
 			a_ui.Text(T("What keeps the ally here"));
 			if (a_ui.RadioButton(T("Soul link"), cfg.allyUpkeep != "magicka")) {

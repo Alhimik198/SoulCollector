@@ -250,9 +250,7 @@ namespace SoulCollector
 			return;
 		}
 		a_slot.shattered = true;
-		logger::info("Ally '{}' destroyed ({}), its gem shatters", a_slot.recipe.name, a_why);
-		// Not here, in the middle of removing the ally: on a task of its own once that is over.
-		SKSE::GetTaskInterface()->AddTask([recipe = a_slot.recipe]() { SoulStore::Get().DestroyGemOf(recipe); });
+		logger::info("Ally '{}' gone ({})", a_slot.recipe.name, a_why);  // its gem shattered when it was called
 		Notify(std::format("{}: {}", a_slot.recipe.name, Lang::T(a_message)));
 	}
 
@@ -271,7 +269,7 @@ namespace SoulCollector
 				return true;
 			}
 			if (pav->GetActorValue(RE::ActorValue::kMagicka) < cost) {
-				Shatter(a_slot, "out of magicka", "destroyed. Its soul gem shatters.");
+				Shatter(a_slot, "out of magicka", "is destroyed. Its soul is gone.");
 				Remove(a_slot);
 				return false;
 			}
@@ -360,6 +358,8 @@ namespace SoulCollector
 		Setup(actor, slot);
 		Apply(actor, slot);
 		if (ally) {
+			// The gem shatters the moment it calls: nothing left to sell, drop or lose while the ally is out.
+			SKSE::GetTaskInterface()->AddTask([recipe = a_recipe]() { SoulStore::Get().DestroyGemOf(recipe); });
 			Notify(cfg.allyDuration > 0.0f ? std::format("{}: {} {:.0f} s.", a_recipe.name, Lang::T("answers your call for"), cfg.allyDuration) :
 			                                 std::format("{}: {}", a_recipe.name, Lang::T("answers your call.")));
 		}
@@ -550,7 +550,7 @@ namespace SoulCollector
 	void Summons::Remove(Slot& a_slot)
 	{
 		if (a_slot.kind == SummonKind::kAlly) {
-			Shatter(a_slot, "left", "leaves. Its soul gem shatters.");  // a gem gives one call
+			Shatter(a_slot, "left", "leaves. Its soul is gone.");  // a gem gives one call
 		}
 		if (auto ref = a_slot.handle.get()) {
 			std::unique_lock l{ g_frozenLock };
@@ -670,7 +670,7 @@ namespace SoulCollector
 			if (actor->IsDead()) {
 				// Fade away instead of leaving a corpse to loot.
 				if (s.deadFor == 0.0f && s.kind == SummonKind::kAlly) {
-					Shatter(s, "fell", "destroyed. Its soul gem shatters.");
+					Shatter(s, "fell", "is destroyed. Its soul is gone.");
 				}
 				if ((s.deadFor += a_delta) >= 2.0f) {
 					logger::info("'{}' has fallen", s.recipe.name);
