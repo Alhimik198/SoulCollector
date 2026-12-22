@@ -247,6 +247,12 @@ namespace SoulCollector
 		}
 	}
 
+	namespace
+	{
+		// Pelvis and head tell whether the pose itself jumps, the breast bone whether body physics (CBPC, HDT-SMP) does.
+		constexpr std::array<const char*, 3> kReportBones{ "NPC Pelvis [Pelv]", "NPC Head [Head]", "NPC L Breast" };
+	}
+
 	void Summons::Report(RE::Actor* a_actor, Slot& a_slot, float a_delta)
 	{
 		if (a_slot.reportFor <= 0.0f) {
@@ -261,6 +267,17 @@ namespace SoulCollector
 		a_slot.movedFrames += step > 0.01f ? 1 : 0;
 		a_slot.path += step;
 		a_slot.longestStep = std::max(a_slot.longestStep, step);
+		if (auto* root = a_actor->Get3D()) {
+			for (std::size_t i = 0; i < kReportBones.size(); ++i) {
+				if (auto* bone = root->GetObjectByName(kReportBones[i])) {
+					const auto rel = bone->world.translate - root->world.translate;
+					if (a_slot.frames > 1) {
+						a_slot.boneStep[i] = std::max(a_slot.boneStep[i], rel.GetDistance(a_slot.lastBone[i]));
+					}
+					a_slot.lastBone[i] = rel;
+				}
+			}
+		}
 		if (a_slot.reportWindow < 1.0f) {
 			return;
 		}
@@ -271,6 +288,8 @@ namespace SoulCollector
 			a_slot.path, a_slot.longestStep, player ? player->GetPosition().GetDistance(pos) : 0.0f, package ? package->GetFormID() : 0,
 			a_actor->GetActorRuntimeData().boolBits.any(RE::Actor::BOOL_BITS::kProcessMe),
 			static_cast<int>(a_actor->AsActorState()->GetLifeState()), IsFrozen(a_actor->GetFormID()));
+		logger::info("  longest bone step: pelvis {:.3f}, head {:.3f}, breast {:.3f}", a_slot.boneStep[0], a_slot.boneStep[1], a_slot.boneStep[2]);
+		a_slot.boneStep = {};
 		a_slot.reportWindow = a_slot.path = a_slot.longestStep = 0.0f;
 		a_slot.frames = a_slot.movedFrames = 0;
 	}
@@ -703,6 +722,11 @@ namespace SoulCollector
 			if (!has3D) {
 				s.loaded = false;  // hall pieces in cells the player left
 				continue;
+			}
+			if (IsFrozen(actor->GetFormID())) {
+				// With its AI off the game no longer writes the pose to the skeleton, while body physics mods go on pushing
+				// the bones from wherever they left them: the statuette jerks. Write the same pose again, without time passing.
+				actor->UpdateAnimation(0.0f);
 			}
 			Report(actor, s, a_delta);
 			if (!s.loaded) {

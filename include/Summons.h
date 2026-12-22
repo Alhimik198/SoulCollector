@@ -118,6 +118,8 @@ namespace SoulCollector
 			float               path{ 0.0f };
 			float               longestStep{ 0.0f };
 			RE::NiPoint3        lastPos{};
+			std::array<RE::NiPoint3, 3> lastBone{};  // kReportBones, relative to the actor
+			std::array<float, 3>        boneStep{};
 		};
 
 		RE::Actor* Place(const SoulRecipe& a_recipe, float a_angleOffset, float a_distance, float a_maxScale, bool a_persist);
