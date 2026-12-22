@@ -62,7 +62,8 @@ namespace SoulCollector
 
 		static Summons& Get();
 
-		void CallFromGem(const SoulRecipe& a_recipe);    // ally or memory, by config
+		void CallFromGem(const SoulRecipe& a_recipe, RE::TESObjectREFR* a_thrown = nullptr);  // ally or memory, by config; a_thrown = the gem lying in the world
+		void OnGemThrown(RE::ObjectRefHandle a_gem);     // any thread: Tick calls its soul once it has landed
 		bool SummonExhibit(const SoulRecipe& a_recipe);  // false when the limit is reached or one is already out
 		void SetBehavior(RE::FormID a_id, Behavior a_behavior);
 		void SetPose(RE::FormID a_id, int a_pose);
@@ -125,6 +126,11 @@ namespace SoulCollector
 		int        FreeExhibitIndex() const;
 		float      Limit(const Slot& a_slot) const;
 
+		void TickThrown(float a_delta);
+
+		std::mutex                   thrownMutex_;
+		RE::ObjectRefHandle          thrown_;     // the last gem thrown, waiting to land
+		float                        thrownFor_{ 0.0f };
 		std::vector<Slot>            slots_;
 		std::vector<Slot>            pending_;    // from the co-save, adopted after the game has loaded
 		std::vector<RE::FormID>      pendingIDs_;

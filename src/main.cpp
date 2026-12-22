@@ -82,6 +82,11 @@ namespace
 				if (obj && obj->Is(RE::FormType::SoulGem)) {
 					const bool consumed = a_event->oldContainer == kPlayer && a_event->newContainer == 0 && !a_event->reference;
 					SoulCollector::SoulStore::Get().OnPlayerGemsChanged(consumed);
+					// Thrown on the ground (any menu, vanilla or not, ends up here).
+					if (a_event->oldContainer == kPlayer && a_event->newContainer == 0 && a_event->reference &&
+						SoulCollector::Config::Get().dropCalls) {
+						SoulCollector::Summons::Get().OnGemThrown(a_event->reference);
+					}
 				}
 			}
 			return RE::BSEventNotifyControl::kContinue;
@@ -141,6 +146,18 @@ namespace
 		}
 
 	private:
+		// An inventory replacement that does not pause the game: we cannot tell which gem is highlighted there,
+		// and calling the newest soul instead would shatter the wrong gem.
+		static bool ForeignMenuOpen(RE::UI* a_ui)
+		{
+			for (auto& menu : a_ui->menuStack) {
+				if (menu && !menu->AlwaysOpen() && (menu->UsesCursor() || menu->InventoryItemMenu() || menu->Modal())) {
+					return true;
+				}
+			}
+			return false;
+		}
+
 		static void Trigger()
 		{
 			auto* ui = RE::UI::GetSingleton();
@@ -157,6 +174,9 @@ namespace
 					return;  // not one of our gems: leave the key to the game
 				}
 			} else if (ui->GameIsPaused() || ui->IsMenuOpen(RE::Console::MENU_NAME)) {
+				return;
+			} else if (ForeignMenuOpen(ui)) {
+				logger::info("Gem hotkey ignored: another menu is open");
 				return;
 			} else {
 				recipe = SoulCollector::SoulStore::Get().LastInInventory();

@@ -593,6 +593,18 @@ namespace SoulCollector::UI
 			a_ui.BeginSection(T("Ally from a soul gem"));
 			a_ui.Hint(T("A named soul gem calls its soul as an ally that fights for you with its own health and skills. A gem gives one call: it shatters the moment the soul answers, and when the ally leaves it is gone for good."));
 			a_ui.Spacing();
+			a_ui.Text(T("Throwing a named gem out of the inventory"));
+			if (a_ui.RadioButton(T("Calls its ally"), cfg.dropCalls)) {
+				cfg.dropCalls = true;
+				changed = true;
+			}
+			a_ui.Tooltip(T("Drop the gem and close the inventory: it shatters where it lands and the ally rises there, replacing the ally already with you. Drop several at once and only the last one calls."));
+			a_ui.SameLine();
+			if (a_ui.RadioButton(T("Just drops it"), !cfg.dropCalls)) {
+				cfg.dropCalls = false;
+				changed = true;
+			}
+			a_ui.Tooltip(T("The gem lies on the ground with its soul inside. Call allies with the hotkey."));
 			a_ui.Text(T("What keeps the ally here"));
 			if (a_ui.RadioButton(T("Soul link"), cfg.allyUpkeep != "magicka")) {
 				cfg.allyUpkeep = "link";

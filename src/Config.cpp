@@ -57,6 +57,7 @@ namespace SoulCollector
 		WriteValue(file, L"Bestiary", L"sWindow", windowMode);
 		WriteValue(file, L"Bestiary", L"iMaxHall", std::to_string(maxHall));
 		WriteValue(file, L"Ally", L"bEnableAlly", enableAlly ? "1" : "0");
+		WriteValue(file, L"Ally", L"bDropCalls", dropCalls ? "1" : "0");
 		WriteValue(file, L"Ally", L"fDuration", std::format("{:g}", allyDuration));
 		WriteValue(file, L"Ally", L"sUpkeep", allyUpkeep);
 		WriteValue(file, L"Ally", L"fMagickaPerSecond", std::format("{:g}", allyMagickaPerSecond));
@@ -100,6 +101,7 @@ namespace SoulCollector
 			}
 		}
 		enableAlly = ReadBool(file, L"Ally", L"bEnableAlly", enableAlly);
+		dropCalls = ReadBool(file, L"Ally", L"bDropCalls", dropCalls);
 		statMultiplier = ReadFloat(file, L"Ally", L"fStatMultiplier", statMultiplier);
 		maxAllyScale = ReadFloat(file, L"Ally", L"fMaxAllyScale", maxAllyScale);
 		allyDuration = std::max(0.0f, ReadFloat(file, L"Ally", L"fDuration", allyDuration));
@@ -131,6 +133,7 @@ namespace SoulCollector
 		}
 		logger::info("Config: NPCs={} creatures={} logRecipes={} ally={} statMult={} maxAllyScale={} allyDuration={}s cooldown={}s",
 			captureNPCs, captureCreatures, logRecipes, enableAlly, statMultiplier, maxAllyScale, allyDuration, allyCooldown);
+		logger::info("Config: throwing a gem calls its ally={}", dropCalls);
 		logger::info("Config: bestiary key={} order key={} dismiss key={} max exhibits={} language={}", bestiaryKey, orderKey,
 			dismissKey, maxExhibits, language);
 		logger::info("Config: projection key={} duration={}s distance={} shader={}|{:06X}", projectionKey, projectionDuration,

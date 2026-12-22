@@ -16,6 +16,7 @@ namespace SoulCollector
 		FormKey       projectionShader{ "Skyrim.esm", 0x03B6CB };  // GhostFXShader
 
 		bool  enableAlly{ true };   // the gem calls an ally; 0 = memory projection
+		bool  dropCalls{ true };    // throwing a named gem out of the inventory calls its ally
 		float allyDuration{ 120.0f };
 		float allyCooldown{ 60.0f };
 		std::string allyUpkeep{ "link" };  // link (shares the damage it takes) | magicka (drains magicka per second)

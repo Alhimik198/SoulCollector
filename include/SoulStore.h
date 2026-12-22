@@ -21,11 +21,13 @@ namespace SoulCollector
 		void OnSave(SKSE::SerializationInterface* a_intfc);
 		void OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length);
 		void OnRevert();
-		bool DestroyGemOf(const SoulRecipe& a_recipe);  // main thread: the bound gem shatters, its soul is gone
+		// Main thread: the bound gem shatters, its soul is gone. a_thrown: the gem lies in the world, not in the inventory.
+		bool DestroyGemOf(const SoulRecipe& a_recipe, RE::ObjectRefHandle a_thrown = {});
 		void SweepEmptied();  // main thread: release souls of reusable gems that were emptied in place
 		void OnGameLoaded();  // after the save is fully loaded: remember which bound gems the player holds
 
 		[[nodiscard]] std::optional<SoulRecipe> Find(const std::string& a_gemName) const;
+		[[nodiscard]] std::optional<SoulRecipe> FindThrown(RE::TESObjectREFR* a_gem) const;  // a gem lying in the world
 		[[nodiscard]] std::optional<SoulRecipe> LastInInventory() const;  // newest bound gem the player holds
 		[[nodiscard]] std::size_t       Count() const;
 

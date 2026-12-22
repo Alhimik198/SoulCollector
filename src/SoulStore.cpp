@@ -238,7 +238,7 @@ namespace SoulCollector
 		return std::format("{} #{}", a_wanted, order_.size());
 	}
 
-	bool SoulStore::DestroyGemOf(const SoulRecipe& a_recipe)
+	bool SoulStore::DestroyGemOf(const SoulRecipe& a_recipe, RE::ObjectRefHandle a_thrown)
 	{
 		std::set<std::string> keys;
 		{
@@ -248,6 +248,17 @@ namespace SoulCollector
 					keys.insert(key);
 				}
 			}
+		}
+		if (auto gem = a_thrown.get()) {
+			gem->Disable();
+			gem->SetDelete(true);
+			std::lock_guard lock(mutex_);
+			for (const auto& key : keys) {
+				recipes_.erase(key);
+				inPlayer_.erase(key);
+				logger::info("Gem '{}' shattered where it fell: its soul was called", key);
+			}
+			return true;
 		}
 		RE::TESBoundObject* obj = nullptr;
 		RE::ExtraDataList*  list = nullptr;
@@ -415,6 +426,12 @@ namespace SoulCollector
 		std::lock_guard lock(mutex_);
 		auto it = recipes_.find(a_gemName);
 		return it != recipes_.end() ? std::optional(it->second) : std::nullopt;
+	}
+
+	std::optional<SoulRecipe> SoulStore::FindThrown(RE::TESObjectREFR* a_gem) const
+	{
+		const char* name = a_gem ? NameOf(&a_gem->extraList) : nullptr;
+		return name ? Find(name) : std::nullopt;
 	}
 
 	std::optional<SoulRecipe> SoulStore::LastInInventory() const

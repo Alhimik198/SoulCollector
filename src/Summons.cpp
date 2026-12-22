@@ -324,12 +324,42 @@ namespace SoulCollector
 
 	// ---- calling -----------------------------------------------------------------------------------
 
-	void Summons::CallFromGem(const SoulRecipe& a_recipe)
+	void Summons::OnGemThrown(RE::ObjectRefHandle a_gem)
+	{
+		// Only the last one counts: each call replaces the ally before it, so several thrown at once would waste souls.
+		std::lock_guard lock(thrownMutex_);
+		thrown_ = a_gem;
+		thrownFor_ = 0.0f;
+	}
+
+	void Summons::TickThrown(float a_delta)
+	{
+		RE::ObjectRefHandle handle;
+		{
+			std::lock_guard lock(thrownMutex_);
+			if (!thrown_ || (thrownFor_ += a_delta) < 0.8f) {
+				return;  // nothing thrown, or still falling
+			}
+			handle = thrown_;
+			thrown_.reset();
+		}
+		SKSE::GetTaskInterface()->AddTask([handle]() {
+			auto gem = handle.get();
+			if (!gem || gem->IsDeleted() || gem->IsDisabled() || !gem->GetParentCell()) {
+				return;  // picked up again
+			}
+			if (auto recipe = SoulStore::Get().FindThrown(gem.get())) {
+				Summons::Get().CallFromGem(*recipe, gem.get());
+			}
+		});
+	}
+
+	void Summons::CallFromGem(const SoulRecipe& a_recipe, RE::TESObjectREFR* a_thrown)
 	{
 		const auto& cfg = Config::Get();
 		const bool  ally = cfg.enableAlly;
 		if (ally) {
-			// The gem stays in the inventory while its ally is out: it gives one call, not two.
+			// One call per soul, even if its gem somehow survived the first.
 			if (std::ranges::any_of(slots_, [&](const Slot& s) {
 					return s.kind == SummonKind::kAlly && s.handle && s.recipe.name == a_recipe.name &&
 				           s.recipe.trappedFormID == a_recipe.trappedFormID && s.recipe.gameDaysPassed == a_recipe.gameDaysPassed;
@@ -350,6 +380,26 @@ namespace SoulCollector
 		if (!actor) {
 			return;
 		}
+		if (a_thrown) {
+			// It rises where the gem fell, unless that is underfoot or out of reach (rolled off a cliff).
+			auto*       player = RE::PlayerCharacter::GetSingleton();
+			const auto  pos = a_thrown->GetPosition();
+			const auto  to = player->GetPosition() - pos;
+			const float flat = std::hypot(to.x, to.y);
+			if (flat > 70.0f && flat < 600.0f && std::abs(to.z) < 200.0f) {
+				actor->SetPosition(pos, true);
+				actor->data.angle.z = std::atan2(to.x, to.y);
+			}
+			if (ally) {
+				// A thrown gem replaces the ally that is already out.
+				for (auto& s : slots_) {
+					if (s.kind == SummonKind::kAlly) {
+						Remove(s);
+					}
+				}
+				std::erase_if(slots_, [](const Slot& s) { return !s.handle; });
+			}
+		}
 		Slot slot;
 		slot.handle = actor->CreateRefHandle();
 		slot.recipe = a_recipe;
@@ -359,12 +409,14 @@ namespace SoulCollector
 		Apply(actor, slot);
 		if (ally) {
 			// The gem shatters the moment it calls: nothing left to sell, drop or lose while the ally is out.
-			SKSE::GetTaskInterface()->AddTask([recipe = a_recipe]() { SoulStore::Get().DestroyGemOf(recipe); });
+			SKSE::GetTaskInterface()->AddTask([recipe = a_recipe, thrown = a_thrown ? a_thrown->CreateRefHandle() : RE::ObjectRefHandle{}]() {
+				SoulStore::Get().DestroyGemOf(recipe, thrown);
+			});
 			Notify(cfg.allyDuration > 0.0f ? std::format("{}: {} {:.0f} s.", a_recipe.name, Lang::T("answers your call for"), cfg.allyDuration) :
 			                                 std::format("{}: {}", a_recipe.name, Lang::T("answers your call.")));
 		}
 		slots_.push_back(std::move(slot));
-		logger::info("{} of '{}' called", ally ? "Ally" : "Memory", a_recipe.name);
+		logger::info("{} of '{}' called{}", ally ? "Ally" : "Memory", a_recipe.name, a_thrown ? " by throwing its gem" : "");
 	}
 
 	int Summons::FreeExhibitIndex() const
@@ -604,6 +656,7 @@ namespace SoulCollector
 
 	void Summons::Tick(float a_delta)
 	{
+		TickThrown(a_delta);
 		const auto& cfg = Config::Get();
 		for (auto& s : slots_) {
 			auto* actor = ActorOf(s.handle);
@@ -844,6 +897,10 @@ namespace SoulCollector
 
 	void Summons::OnRevert()
 	{
+		{
+			std::lock_guard lock(thrownMutex_);
+			thrown_.reset();
+		}
 		slots_.clear();  // the references belong to the game being unloaded
 		pending_.clear();
 		pendingIDs_.clear();
