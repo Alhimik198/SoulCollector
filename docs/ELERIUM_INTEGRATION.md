@@ -12,7 +12,7 @@ This is a task for the agent working on EleriumUI (D:\SKSE_dev\EleriumUI). Soul 
    - **List:** `GetEntryCount()` / `GetEntry(i, &info)`. Entries come in discovery order. Group or filter them by `info.category`; the ids are animals, predators, undead, daedra, dragons, dwarven, people, other. "Unique" is not a category: it is the `info.unique` flag. For people, `info.group` holds the faction group: bandits, thalmor, guards, townsfolk, and so on.
    - **Card:** name, race, level, NPC or creature, unique, number caught (`count`), first caught (`firstDay`, in game days), and where (`location`).
    - **Button "Summon exhibit":** `SummonExhibit(info.key)`. The call is queued to the main thread. If the exhibit limit is reached, Soul Collector shows its own notification.
-   - **Button "Dismiss all":** `DismissAll()`. Show the active count with `GetActiveSummonCount()`.
+   - **Button "Dismiss all":** `DismissAll()`. Show the active count with `GetActiveSummonCount()` (exhibits pinned in the Hall of Souls are not counted: they stay). Ask for confirmation first: allies leave for good. Their soul gems already shattered when they were called, so do not mention gems breaking on dismissal.
    - Optionally, a "Open full bestiary" button: `OpenBestiary()` opens Soul Collector's own window, or its SKSE Menu Framework window when that framework is installed.
 4. **Live updates:** `AddNewEntryListener(cb, user)`. It is called on the main thread when a new species or character enters the bestiary. Use it to mark the tab dirty, show a badge, or refresh the list.
 

@@ -77,7 +77,12 @@ namespace
 		SKSE::GetTaskInterface()->AddTask([]() { Summons::Get().DismissAll(); });
 	}
 
-	std::uint32_t GetActiveSummonCount() { return static_cast<std::uint32_t>(Summons::Get().Published().size()); }
+	// What DismissAll would send away: the Hall of Souls stays, so it isn't counted.
+	std::uint32_t GetActiveSummonCount()
+	{
+		const auto list = Summons::Get().Published();
+		return static_cast<std::uint32_t>(std::ranges::count_if(list, [](const SummonInfo& s) { return s.kind != SummonKind::kHall; }));
+	}
 
 	void AddNewEntryListener(SoulCollectorAPI::NewEntryCallback a_fn, void* a_user)
 	{
