@@ -14,6 +14,7 @@ namespace SoulCollector
 		static constexpr std::uint32_t kRecordVersion = 2;
 
 		static SoulStore& Get();
+		static void       InstallHooks();  // items with different custom names no longer stack
 
 		void OnSoulTrapped(SoulRecipe a_recipe);    // event thread: defers binding to the main thread
 		void OnPlayerGemsChanged(bool a_consumed);  // a soul gem left or entered the player's inventory
@@ -35,6 +36,7 @@ namespace SoulCollector
 		void Bind(const SoulRecipe& a_recipe);
 		bool NameGem(RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_list, const SoulRecipe& a_recipe, std::string& a_outName);
 		static void DumpGems();
+		void SplitMergedGems();  // main thread: takes apart stacks of named gems the game merged
 		std::string UniqueName(const std::string& a_wanted) const;
 		std::set<std::string> PlayerGemNames() const;
 

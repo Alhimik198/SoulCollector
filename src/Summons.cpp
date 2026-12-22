@@ -200,6 +200,9 @@ namespace SoulCollector
 	void Summons::Apply(RE::Actor* a_actor, Slot& a_slot)
 	{
 		a_slot.poseStage = 0;
+		a_slot.reportFor = 15.0f;
+		a_slot.reportWindow = 0.0f;
+		a_slot.lastPos = a_actor->GetPosition();
 		Freeze(a_actor, false);
 		if (a_actor->AsActorState()->GetLifeState() == RE::ACTOR_LIFE_STATE::kRestrained) {
 			a_actor->SetLifeState(RE::ACTOR_LIFE_STATE::kAlive);
@@ -242,6 +245,34 @@ namespace SoulCollector
 			a_slot.poseTimer = 0.0f;
 			break;
 		}
+	}
+
+	void Summons::Report(RE::Actor* a_actor, Slot& a_slot, float a_delta)
+	{
+		if (a_slot.reportFor <= 0.0f) {
+			return;
+		}
+		a_slot.reportFor -= a_delta;
+		const auto  pos = a_actor->GetPosition();
+		const float step = pos.GetDistance(a_slot.lastPos);
+		a_slot.lastPos = pos;
+		a_slot.reportWindow += a_delta;
+		++a_slot.frames;
+		a_slot.movedFrames += step > 0.01f ? 1 : 0;
+		a_slot.path += step;
+		a_slot.longestStep = std::max(a_slot.longestStep, step);
+		if (a_slot.reportWindow < 1.0f) {
+			return;
+		}
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* package = a_actor->GetCurrentPackage();
+		logger::info("Motion '{}' kind={} behavior={}: {} frames, moved in {}, path {:.1f}, longest step {:.2f}, to player {:.0f}, package {:08X}, AI {}, life {}, frozen {}",
+			a_slot.recipe.name, static_cast<int>(a_slot.kind), static_cast<int>(a_slot.behavior), a_slot.frames, a_slot.movedFrames,
+			a_slot.path, a_slot.longestStep, player ? player->GetPosition().GetDistance(pos) : 0.0f, package ? package->GetFormID() : 0,
+			a_actor->GetActorRuntimeData().boolBits.any(RE::Actor::BOOL_BITS::kProcessMe),
+			static_cast<int>(a_actor->AsActorState()->GetLifeState()), IsFrozen(a_actor->GetFormID()));
+		a_slot.reportWindow = a_slot.path = a_slot.longestStep = 0.0f;
+		a_slot.frames = a_slot.movedFrames = 0;
 	}
 
 	void Summons::Shatter(Slot& a_slot, const char* a_why, const char* a_message)
@@ -346,10 +377,13 @@ namespace SoulCollector
 		SKSE::GetTaskInterface()->AddTask([handle]() {
 			auto gem = handle.get();
 			if (!gem || gem->IsDeleted() || gem->IsDisabled() || !gem->GetParentCell()) {
+				logger::info("The thrown gem is gone before it could call");
 				return;  // picked up again
 			}
 			if (auto recipe = SoulStore::Get().FindThrown(gem.get())) {
 				Summons::Get().CallFromGem(*recipe, gem.get());
+			} else {
+				logger::info("The thrown gem '{}' holds no captured soul", gem->GetDisplayFullName());
 			}
 		});
 	}
@@ -670,6 +704,7 @@ namespace SoulCollector
 				s.loaded = false;  // hall pieces in cells the player left
 				continue;
 			}
+			Report(actor, s, a_delta);
 			if (!s.loaded) {
 				// 3D (re)loaded: shaders and temporary packages do not survive that.
 				s.loaded = true;

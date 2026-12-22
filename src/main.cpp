@@ -80,12 +80,18 @@ namespace
 			if (a_event && (a_event->oldContainer == kPlayer || a_event->newContainer == kPlayer)) {
 				auto* obj = RE::TESForm::LookupByID(a_event->baseObj);
 				if (obj && obj->Is(RE::FormType::SoulGem)) {
-					const bool consumed = a_event->oldContainer == kPlayer && a_event->newContainer == 0 && !a_event->reference;
+					// CommonLib calls this field a handle, but the game writes the form ID of the dropped reference there.
+					const RE::FormID refID = a_event->reference.native_handle();
+					const bool consumed = a_event->oldContainer == kPlayer && a_event->newContainer == 0 && refID == 0;
 					SoulCollector::SoulStore::Get().OnPlayerGemsChanged(consumed);
 					// Thrown on the ground (any menu, vanilla or not, ends up here).
-					if (a_event->oldContainer == kPlayer && a_event->newContainer == 0 && a_event->reference &&
+					if (a_event->oldContainer == kPlayer && a_event->newContainer == 0 && refID != 0 &&
 						SoulCollector::Config::Get().dropCalls) {
-						SoulCollector::Summons::Get().OnGemThrown(a_event->reference);
+						auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(refID);
+						logger::info("Soul gem {:08X} thrown, reference {:08X}{}", a_event->baseObj, refID, ref ? "" : " (not found)");
+						if (ref) {
+							SoulCollector::Summons::Get().OnGemThrown(ref->CreateRefHandle());
+						}
 					}
 				}
 			}
@@ -281,6 +287,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	SKSE::GetMessagingInterface()->RegisterListener(MessageHandler);
 	PlayerUpdateHook::Install();
 	SoulCollector::Summons::InstallHooks();
+	SoulCollector::SoulStore::InstallHooks();
 	auto* ser = SKSE::GetSerializationInterface();
 	ser->SetUniqueID('SCOL');
 	ser->SetSaveCallback(OnSave);

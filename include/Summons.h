@@ -110,6 +110,14 @@ namespace SoulCollector
 			std::string         place;           // hall: cell or location name
 			int                 poseStage{ 0 };  // 1 = pose pending, 2 = freeze pending
 			float               poseTimer{ 0.0f };
+			// Motion report for the log, for a while after each order (Report).
+			float               reportFor{ 0.0f };
+			float               reportWindow{ 0.0f };
+			int                 frames{ 0 };
+			int                 movedFrames{ 0 };
+			float               path{ 0.0f };
+			float               longestStep{ 0.0f };
+			RE::NiPoint3        lastPos{};
 		};
 
 		RE::Actor* Place(const SoulRecipe& a_recipe, float a_angleOffset, float a_distance, float a_maxScale, bool a_persist);
@@ -118,6 +126,7 @@ namespace SoulCollector
 		bool       Upkeep(RE::Actor* a_actor, Slot& a_slot, float a_delta);
 		void       Shatter(Slot& a_slot, const char* a_why, const char* a_message);  // behavior and pose; again whenever the 3D reloads
 		void       Remove(Slot& a_slot);
+		static void Report(RE::Actor* a_actor, Slot& a_slot, float a_delta);
 		Slot*      Find(RE::FormID a_id);
 		static void Dress(RE::Actor* a_actor, const SoulRecipe& a_recipe);
 		static void Neutralize(RE::Actor* a_actor);

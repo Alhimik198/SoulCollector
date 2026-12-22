@@ -77,6 +77,91 @@ namespace SoulCollector
 		}
 	}
 
+	namespace
+	{
+		// The game never compares custom names: ExtraTextDisplayData::IsNotEqual always answers "equal". So when a named
+		// gem is picked up or moved, it joins the stack of another named gem and its own name (its soul) is lost.
+		struct NameCompareHook
+		{
+			static bool thunk(const RE::ExtraTextDisplayData* a_this, const RE::BSExtraData* a_rhs)
+			{
+				const auto* rhs = static_cast<const RE::ExtraTextDisplayData*>(a_rhs);  // the game checks the type first
+				if (rhs && (a_this->IsPlayerSet() || rhs->IsPlayerSet()) && a_this->displayName != rhs->displayName) {
+					return true;
+				}
+				return func(a_this, a_rhs);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+	}
+
+	void SoulStore::InstallHooks()
+	{
+		REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_ExtraTextDisplayData[0] };
+		NameCompareHook::func = vtbl.write_vfunc(0x2, NameCompareHook::thunk);
+		logger::info("Soul gems: differently named items no longer stack");
+	}
+
+	void SoulStore::SplitMergedGems()
+	{
+		struct Stack
+		{
+			RE::InventoryEntryData* entry;
+			RE::ExtraDataList*      list;
+		};
+		std::vector<Stack> stacks;
+		ForEachPlayerGemList([&](RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_list) {
+			if (const char* n = NameOf(a_list); n && a_list->GetCount() > 1 && Find(n)) {
+				stacks.push_back({ a_entry, a_list });
+			}
+		});
+		for (const auto& [entry, list] : stacks) {
+			// Every surplus gem was a named one. Give back the newest names of this gem kind that the player no longer holds.
+			const int         surplus = list->GetCount() - 1;
+			const auto        held = PlayerGemNames();
+			const std::string kept = NameOf(list);
+			std::vector<std::string> lost;
+			{
+				std::lock_guard lock(mutex_);
+				for (auto it = order_.rbegin(); it != order_.rend() && static_cast<int>(lost.size()) < surplus; ++it) {
+					auto r = recipes_.find(*it);
+					if (r != recipes_.end() && !held.contains(*it) && std::ranges::find(lost, *it) == lost.end() &&
+						it->starts_with(FormatGemName(entry->object->GetName(), r->second.name.empty() ? "?" : r->second.name))) {
+						lost.push_back(*it);
+					}
+				}
+			}
+			// Without a name to give back the rest stay plain filled gems, which need no list of their own.
+			auto* soul = list->GetByType<RE::ExtraSoul>();
+			auto* own = list->GetByType<RE::ExtraOwnership>();
+			for (int i = 0; i < surplus; ++i) {
+				const bool named = i < static_cast<int>(lost.size());
+				if (!named && !soul && !own) {
+					break;
+				}
+				auto* single = NewExtraList();
+				if (!single) {
+					break;
+				}
+				if (soul) {
+					single->Add(new RE::ExtraSoul(*soul->soul));
+				}
+				if (own && own->owner) {
+					single->Add(new RE::ExtraOwnership(own->owner));
+				}
+				if (named) {
+					single->Add(new RE::ExtraTextDisplayData(lost[static_cast<std::size_t>(i)].c_str()));
+				}
+				entry->AddExtraList(single);
+			}
+			list->SetCount(1);
+			logger::info("Stack of {} gems named '{}' taken apart, {} names given back", surplus + 1, kept, lost.size());
+			for (const auto& n : lost) {
+				logger::info("  '{}'", n);
+			}
+		}
+	}
+
 	SoulStore& SoulStore::Get()
 	{
 		static SoulStore store;
@@ -323,6 +408,7 @@ namespace SoulCollector
 	{
 		SKSE::GetTaskInterface()->AddTask([a_consumed]() {
 			auto& self = SoulStore::Get();
+			self.SplitMergedGems();
 			auto  now = self.PlayerGemNames();
 			std::lock_guard lock(self.mutex_);
 			if (a_consumed) {
@@ -340,6 +426,7 @@ namespace SoulCollector
 
 	void SoulStore::OnGameLoaded()
 	{
+		SplitMergedGems();
 		auto now = PlayerGemNames();
 		std::lock_guard lock(mutex_);
 		std::erase_if(now, [&](const std::string& n) { return !recipes_.contains(n); });
