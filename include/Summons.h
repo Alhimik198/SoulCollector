@@ -185,6 +185,7 @@ namespace SoulCollector
 		void       Sleep(Slot& a_slot);                                                  // takes the actor away, keeps the slot
 		void       Leave(RE::Actor* a_actor, RE::FormID a_body);                         // the only way an actor leaves the world
 		void       TickLeaving(float a_delta);
+		void       ClearWorld();                                                         // before another game: everyone out at once
 		bool       Wake(Slot& a_slot);                                                   // false: its place is not loaded
 		static bool HomeLoaded(const Slot& a_slot);
 		static void SetHome(Slot& a_slot, RE::Actor* a_actor);

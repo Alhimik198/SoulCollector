@@ -98,7 +98,7 @@ namespace SoulCollector
 			logger::warn("Summon of '{}': could not place the copy", r.name);
 			return nullptr;
 		}
-		SoulBody::MakeTemporary(actor);
+		SoulBody::KeepOutOfSave(actor);
 		if (r.scale > 0.0f) {
 			// The captured scale includes the height of the record, which the copy has too.
 			const float height = npc->height > 0.01f ? npc->height : 1.0f;
@@ -197,8 +197,8 @@ namespace SoulCollector
 	void Summons::TickLeaving(float a_delta)
 	{
 		// Actor::Disable only queues the work for the game's task thread. An actor that is marked as deleted before that
-		// work is done gets destroyed at once by the process lists, and the queued task then crashes on what is left of it
-		// (no form ID, no movement controller). So: disable, wait until the game has taken it apart, and only then delete.
+		// work is done can be destroyed by the process lists first. So: disable, wait until the game has taken it apart,
+		// and only then delete.
 		constexpr float kQuiet = 0.25f;   // this long without 3D and AI process
 		constexpr float kPatience = 5.0f;
 		std::erase_if(leaving_, [&](Leaving& l) {
@@ -361,12 +361,28 @@ namespace SoulCollector
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
+
+		// The game destroys a reference by giving it the form ID 0. It expects a temporary one to be out of the table of
+		// forms already; ours are not (see SoulBody::KeepOutOfSave), and the table would keep a pointer to freed memory.
+		struct SetFormIDHook
+		{
+			static void thunk(RE::Character* a_this, RE::FormID a_id, bool a_updateFile)
+			{
+				if (a_id == 0 && a_this->GetFormID() != 0 && SoulBody::IsKeptOut(a_this) &&
+					RE::TESForm::LookupByID(a_this->GetFormID()) == a_this) {
+					SoulBody::Unregister(a_this);
+				}
+				func(a_this, a_id, a_updateFile);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
 	}
 
 	void Summons::InstallHooks()
 	{
 		REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_Character[0] };
 		UpdateAnimationHook::func = vtbl.write_vfunc(0x7D, UpdateAnimationHook::thunk);
+		SetFormIDHook::func = vtbl.write_vfunc(0x38, SetFormIDHook::thunk);
 		logger::info("Summons: statuette freeze installed");
 	}
 
@@ -1313,12 +1329,34 @@ namespace SoulCollector
 
 	void Summons::OnPreLoad()
 	{
-		// Nothing is disabled or deleted here: the load itself destroys actors, and a task queued now could meet a destroyed
-		// one. Whoever survives the load is taken out by the first ticks after it (TickLeaving).
 		loading_ = true;
+		ClearWorld();
+	}
+
+	void Summons::ClearWorld()
+	{
+		// No time to wait: the work that Actor::Disable would queue is done here at once.
+		using func_t = void(RE::TESObjectREFR*);
+		static REL::Relocation<func_t> disableNow{ RELOCATION_ID(19374, 19801) };
 		for (auto& s : slots_) {
 			Sleep(s);
+			s.body = 0;
 		}
+		for (auto& l : leaving_) {
+			if (auto* actor = ActorOf(l.handle)) {
+				const bool ours = l.body != 0;
+				disableNow(actor);
+				actor->SetDelete(true);
+				if (ours) {
+					SoulBody::Unregister(actor);  // the loaded game may have a form with its ID
+				}
+			}
+		}
+		if (!leaving_.empty()) {
+			logger::info("{} summons taken out of the game that ends", leaving_.size());
+		}
+		leaving_.clear();
+		SoulBody::Forget();
 	}
 
 	void Summons::OnRevert()
@@ -1332,14 +1370,7 @@ namespace SoulCollector
 			std::unique_lock l{ g_frozenLock };
 			g_frozen.clear();
 		}
-		for (auto& s : slots_) {
-			Sleep(s);  // a new game from the menu comes without OnPreLoad
-		}
-		for (auto& l : leaving_) {
-			l.release = false;  // the records of the old game are not used again
-			l.body = 0;
-		}
-		SoulBody::Forget();
+		ClearWorld();  // a new game from the menu comes without OnPreLoad
 		slots_.clear();
 		pending_.clear();
 		pendingIDs_.clear();

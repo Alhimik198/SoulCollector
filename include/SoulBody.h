@@ -19,6 +19,8 @@ namespace SoulCollector
 		static void        Release(const SoulRecipe& a_recipe, RE::FormID a_body);  // the summon is gone: may be reused
 		static void        Forget();                                               // the game is being unloaded, its forms with it
 		static void        SetPackage(RE::TESNPC* a_body, RE::FormID a_package);   // the only package the record has
-		static void        MakeTemporary(RE::TESForm* a_form);                     // keeps a created form out of the save
+		static void        KeepOutOfSave(RE::TESForm* a_form);                     // a created form that the game can still find by ID
+		static bool        IsKeptOut(const RE::TESForm* a_form);
+		static void        Unregister(RE::TESForm* a_form);                        // frees its ID; only for what is out of use
 	};
 }

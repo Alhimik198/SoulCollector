@@ -7,7 +7,10 @@ namespace SoulCollector
 	{
 		constexpr RE::FormID kPlayerFaction = 0x00000DB1;
 
+		constexpr std::uint32_t kTemporary = 0x4000;  // form flag: the save system skips it
+
 		std::multimap<std::string, RE::FormID> g_free;
+		std::vector<RE::TESNPC*>               g_all;  // every record made in this game
 
 		std::string Signature(const SoulRecipe& a_r)
 		{
@@ -62,11 +65,26 @@ namespace SoulCollector
 		}
 	}
 
-	void SoulBody::MakeTemporary(RE::TESForm* a_form)
+	void SoulBody::KeepOutOfSave(RE::TESForm* a_form)
+	{
+		// The engine's own SetTemporary also takes the form out of the table of all forms. An actor must stay there: when
+		// the game disables it, it makes a new movement controller, which finds its actor by form ID, and crashes on none.
+		using func_t = void(RE::BGSSaveLoadGame*, RE::TESForm*);
+		static REL::Relocation<func_t> dropChanges{ RELOCATION_ID(34660, 35583) };
+		if (auto* saves = RE::BGSSaveLoadGame::GetSingleton()) {
+			dropChanges(saves, a_form);
+		}
+		a_form->formFlags |= kTemporary;
+	}
+
+	bool SoulBody::IsKeptOut(const RE::TESForm* a_form) { return (a_form->formFlags & kTemporary) != 0; }
+
+	void SoulBody::Unregister(RE::TESForm* a_form)
 	{
 		using func_t = void(RE::TESForm*);
-		static REL::Relocation<func_t> func{ RELOCATION_ID(14485, 14642) };
-		func(a_form);
+		static REL::Relocation<func_t> setTemporary{ RELOCATION_ID(14485, 14642) };
+		a_form->formFlags &= ~kTemporary;  // it does nothing to a form that has the flag already
+		setTemporary(a_form);
 	}
 
 	RE::TESNPC* SoulBody::Acquire(const SoulRecipe& a_recipe)
@@ -124,7 +142,8 @@ namespace SoulCollector
 		if (!a_recipe.name.empty()) {
 			npc->fullName = a_recipe.name;
 		}
-		MakeTemporary(npc);  // last: also drops the changes the copying registered
+		g_all.push_back(npc);
+		KeepOutOfSave(npc);  // last: also drops the changes the copying registered
 		logger::info("Record {:08X} made for '{}' from {:08X}", npc->GetFormID(), a_recipe.name, source->GetFormID());
 		return npc;
 	}
@@ -138,7 +157,15 @@ namespace SoulCollector
 		}
 	}
 
-	void SoulBody::Forget() { g_free.clear(); }
+	void SoulBody::Forget()
+	{
+		// The loaded game may have forms of its own with these IDs.
+		for (auto* npc : g_all) {
+			Unregister(npc);
+		}
+		g_all.clear();
+		g_free.clear();
+	}
 
 	void SoulBody::SetPackage(RE::TESNPC* a_body, RE::FormID a_package)
 	{
