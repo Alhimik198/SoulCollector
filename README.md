@@ -30,6 +30,7 @@ SKSE64 and Address Library for SKSE Plugins. Optional: SKSE Menu Framework (adds
 - Summoned souls are never written into the game's save. The plugin keeps them in its own SKSE co-save and brings them back after loading.
 - The original characters are not touched: a summon lives on a record of its own.
 - Named gems of different souls never stack with each other. Other items are not affected.
+- RaceMenu can rarely crash the game while it morphs an NPC's body or armour (`skee64.dll` in the crash log). This happens to ordinary NPCs too, but every summoned human is one more NPC to morph.
 - To uninstall: save, leave the game and remove the files. Nobody has to be dismissed first: no summoned soul is in the save. Soul gems stay in your bags with their names; the bestiary and the Hall of Souls are gone after the next save without the plugin.
 - If you used a version before 1.0, load and save once with 1.0 before you uninstall: old versions kept exhibits in the save itself, 1.0 takes them out.
 
@@ -69,5 +70,7 @@ SKSE-плагин для Skyrim SE 1.5.97 и AE 1.6.x: одна DLL, без ESP 
 - **Зал душ.** Экспонаты, закреплённые на месте: стоят или бродят и ждут вашего возвращения.
 
 По умолчанию интерфейс английский, русский включается в настройках окна бестиария.
+
+RaceMenu изредка роняет игру, когда меняет форму тела или брони персонажа (в журнале вылета виден `skee64.dll`). Так бывает и с обычными персонажами, но каждый призванный человек добавляет ему ещё одного.
 
 Призванные не попадают в сохранение игры: плагин хранит их в своём файле SKSE и возвращает после загрузки. Чтобы удалить мод, сохранитесь, выйдите из игры и уберите файлы. Отпускать никого не нужно. Камни душ останутся с именами, а бестиарий и Зал душ исчезнут после первого сохранения без плагина. Если вы играли с версией до 1.0, сначала один раз загрузитесь и сохранитесь с 1.0: старые версии держали экспонаты в самом сохранении.
