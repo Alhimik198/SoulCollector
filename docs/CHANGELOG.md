@@ -35,6 +35,7 @@
 - Commands for The Elder Python Scrolls ([SPF_BRIDGE.md](SPF_BRIDGE.md)).
 - Window size slider in Settings.
 - "Empty the hall" on the Hall of Souls tab.
+- The source is open: GPL-3.0-or-later.
 - Licences of the libraries used, and a script that makes the release archive.
 
 ## 0.1.0 development (18 to 22 December 2026)

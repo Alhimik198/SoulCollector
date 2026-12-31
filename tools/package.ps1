@@ -27,7 +27,7 @@ if ($Release) {
     Copy-Plugin "$stage\SKSE\Plugins"
     $docs = "$stage\Docs\SoulCollector"
     New-Item -ItemType Directory -Force $docs | Out-Null
-    Copy-Item "$root\README.md", "$root\docs\CHANGELOG.md" $docs
+    Copy-Item "$root\README.md", "$root\LICENSE", "$root\docs\CHANGELOG.md" $docs
     Copy-Item "$root\licenses" $docs -Recurse
     $zip = Join-Path $root "build\release\SoulCollector-$version.zip"
     # Not Compress-Archive: in Windows PowerShell it writes "\" into the names, the ZIP standard wants "/".

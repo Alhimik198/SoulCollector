@@ -1,0 +1,80 @@
+[center][size=6][b]Soul Collector[/b][/size]
+[size=4][i]When you trap a soul, the gem remembers whose it was.[/i][/size][/center]
+
+A soul gem is no longer just a charge for your sword. Trap Hulda and you carry a "Black Soul Gem (Hulda)". Call her back to fight beside you, or summon her likeness from your bestiary and place it in your own Hall of Souls.
+
+[b]One DLL. No ESP, no scripts.[/b]
+
+
+[size=5][b]What it does[/b][/size]
+
+[b]Named soul gems[/b]
+A trapped soul gives its name to the gem. Gems of different souls do not stack with each other.
+
+[b]Allies[/b]
+A named gem calls its soul once. The soul fights for you with its own health, skills, spells and gear.
+[list]
+[*]Press [b]K[/b] with the gem highlighted in the inventory. Anywhere else, K calls the newest soul you carry.
+[*]Or just throw the gem out of the inventory. The ally rises where it lands and replaces the one already with you.
+[*]The gem shatters at the call. When the ally leaves, it is gone for good.
+[*]You pay to keep it here: a soul link (you share the damage it takes) or your magicka. You choose which.
+[/list]
+[b]Soul Bestiary[/b]
+Press [b]B[/b]. Every kind of creature and every named character you have caught gets a page with stats and lore, sorted into collections.
+
+[b]Exhibits[/b]
+Free ghostly copies from the bestiary. They never fight. Pose them, move and turn them with handles, or let them follow you.
+
+[b]Hall of Souls[/b]
+Pin exhibits in your home or anywhere else, standing still or wandering. They are there when you come back.
+
+
+[size=5][b]Requirements[/b][/size]
+[list]
+[*]SKSE64
+[*]Address Library for SKSE Plugins
+[/list]
+Optional:
+[list]
+[*]SKSE Menu Framework: adds a menu section and an alternative bestiary window
+[*]EleriumUI: adds a bestiary tab to its inventory
+[/list]
+
+[size=5][b]Game versions[/b][/size]
+Skyrim SE 1.5.97 and AE 1.6.x use the same file.
+[list]
+[*][b]1.6.1170:[/b] tested in the game.
+[*][b]1.5.97:[/b] supported in code, but [b]not yet run in the game[/b]. Reports are welcome.
+[/list]
+
+[size=5][b]Installation[/b][/size]
+Install with a mod manager. There is no plugin to place in the load order.
+
+The interface is English by default. Russian is in the Settings tab, along with hotkeys, window size, ally rules and exhibit limits. The same settings are in [font=Courier New]SKSE/Plugins/SoulCollector.ini[/font].
+
+[size=5][b]Uninstalling[/b][/size]
+Save, leave the game and remove the files. Nobody has to be dismissed first. Soul gems stay in your bags with their names. After the next save without the mod, the bestiary and the Hall of Souls are gone.
+
+
+[size=5][b]Good to know[/b][/size]
+[list]
+[*]Summoned souls are kept in the mod's own data beside your save (the SKSE co-save), not in the save itself.
+[*]The original characters are not changed. A summon is a separate copy.
+[*]Campfire treats an ally as one of your followers. This was tested and works.
+[*]RaceMenu can rarely crash the game while it morphs an NPC's body or armour ([font=Courier New]skee64.dll[/font] in the crash log). This happens to ordinary NPCs too, but every summoned human is one more NPC to morph.
+[/list]
+
+[size=5][b]Reporting a problem[/b][/size]
+Please give your game version and what you were doing, and attach [font=Courier New]SoulCollector.log[/font] and the crash log, if there is one. Both are usually in [font=Courier New]Documents/My Games/Skyrim Special Edition/SKSE[/font].
+
+
+[size=5][b]Source and licence[/b][/size]
+Open source under GPL-3.0 or later, with modding exceptions: [url=https://github.com/Alhimik198/SoulCollector]GitHub[/url]. There is a small API for authors of other menus.
+
+[size=5][b]Credits[/b][/size]
+[list]
+[*]CommonLibSSE-NG: alandtse and contributors; the original CommonLibSSE: Ryan McKenzie
+[*]Dear ImGui: Omar Cornut
+[*]SKSE Menu Framework, spdlog, fmt, JSON for Modern C++, Hacker Disassembler Engine 64: their authors
+[*]The SKSE team, and the authors of Address Library
+[/list]

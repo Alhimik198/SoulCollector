@@ -36,7 +36,7 @@ SKSE64 and Address Library for SKSE Plugins. Optional: SKSE Menu Framework (adds
 
 ## Building
 
-Visual Studio 2022 (MSVC 14.44), CMake 3.23+, vcpkg (`x64-windows-static`: spdlog, nlohmann-json), CommonLibSSE-NG in `../donors/CommonLibSSE-NG-alandtse`.
+Visual Studio 2022 (MSVC 14.44), CMake 3.23+, vcpkg (`x64-windows-static`: spdlog, nlohmann-json), [CommonLibSSE-NG](https://github.com/alandtse/CommonLibVR) v16.12.0 (commit `7c27a75`) in `../donors/CommonLibSSE-NG-alandtse`, or wherever `COMMONLIB_SSE_FOLDER` points.
 
 ```bat
 build.bat
@@ -49,6 +49,10 @@ build.bat
 - [Commands for The Elder Python Scrolls](docs/SPF_BRIDGE.md)
 - [EleriumUI integration](docs/ELERIUM_INTEGRATION.md)
 - [Third-party licences](licenses/README.md)
+
+## Licence
+
+GNU General Public License, version 3 or later ([LICENSE](LICENSE)), with the same modding and linking exceptions as CommonLibSSE-NG ([text](licenses/CommonLibSSE-NG-EXCEPTIONS.md)). Source: https://github.com/Alhimik198/SoulCollector
 
 ---
 
@@ -72,5 +76,7 @@ SKSE-плагин для Skyrim SE 1.5.97 и AE 1.6.x: одна DLL, без ESP 
 По умолчанию интерфейс английский, русский включается в настройках окна бестиария.
 
 RaceMenu изредка роняет игру, когда меняет форму тела или брони персонажа (в журнале вылета виден `skee64.dll`). Так бывает и с обычными персонажами, но каждый призванный человек добавляет ему ещё одного.
+
+Исходный код открыт: GPL-3.0 или новее, с исключениями для модов, как у CommonLibSSE-NG. https://github.com/Alhimik198/SoulCollector
 
 Призванные не попадают в сохранение игры: плагин хранит их в своём файле SKSE и возвращает после загрузки. Чтобы удалить мод, сохранитесь, выйдите из игры и уберите файлы. Отпускать никого не нужно. Камни душ останутся с именами, а бестиарий и Зал душ исчезнут после первого сохранения без плагина. Если вы играли с версией до 1.0, сначала один раз загрузитесь и сохранитесь с 1.0: старые версии держали экспонаты в самом сохранении.
