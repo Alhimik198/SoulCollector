@@ -376,6 +376,27 @@ namespace SoulCollector
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
+
+		// The game saves running visual effects together with the ID of the reference they play on. Ours is not in the
+		// save, so the effect would be restored without a target, or on whoever gets that ID next: leave it out.
+		// The game asks this both when it counts the effects and when it writes them; the answer must not change between.
+		template <class Effect>
+		struct SaveEffectHook
+		{
+			static bool thunk(const RE::ReferenceEffect* a_this)
+			{
+				const auto target = a_this->target.get();
+				return !(target && target->IsDynamicForm() && target->Is(RE::FormType::ActorCharacter) && SoulBody::IsKeptOut(target.get())) &&
+				       func(a_this);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+
+			static void Install()
+			{
+				REL::Relocation<std::uintptr_t> vtbl{ Effect::VTABLE[0] };
+				func = vtbl.write_vfunc(0x2A, thunk);
+			}
+		};
 	}
 
 	void Summons::InstallHooks()
@@ -383,7 +404,9 @@ namespace SoulCollector
 		REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_Character[0] };
 		UpdateAnimationHook::func = vtbl.write_vfunc(0x7D, UpdateAnimationHook::thunk);
 		SetFormIDHook::func = vtbl.write_vfunc(0x38, SetFormIDHook::thunk);
-		logger::info("Summons: statuette freeze installed");
+		SaveEffectHook<RE::ShaderReferenceEffect>::Install();
+		SaveEffectHook<RE::ModelReferenceEffect>::Install();
+		logger::info("Summons: hooks installed");
 	}
 
 	void Summons::Apply(RE::Actor* a_actor, Slot& a_slot)

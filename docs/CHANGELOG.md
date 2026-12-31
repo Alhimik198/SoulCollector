@@ -20,6 +20,7 @@
 - An exhibit posed out of sight could freeze halfway into the pose.
 - The pose "Arms crossed" left the arms down: the game accepts that animation but does not show it. "Hands behind back" took its place.
 - The game could crash when a summoned soul left the world (dismissed, left behind, fallen, or while loading a save).
+- The ghost effect of summoned souls was written into the game's save although the souls are not.
 - Draugr and other creatures with gear came without their armour and weapons.
 - The ghost effect missed armour whose model was still loading.
 - A soul could stay frozen in the next loaded game when a reference got the ID of a posed exhibit.

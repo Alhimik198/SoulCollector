@@ -391,6 +391,8 @@ namespace SoulCollector::UI::OverlayHost
 				const float badgeW = a_badge && *a_badge ? ImGui::CalcTextSize(a_badge).x + Px(12.0f) : 0.0f;
 				dl->PushClipRect(ImVec2(tx, p.y), ImVec2(p1.x - badgeW - Px(6.0f), p1.y), true);
 				dl->AddText(ImVec2(tx, p.y + Px(7.0f)), Col(a_selected ? Pal::gold : Pal::title), a_title);
+				dl->PopClipRect();
+				dl->PushClipRect(ImVec2(tx, p.y), ImVec2(p1.x - Px(a_dimmed ? 18.0f : 6.0f), p1.y), true);  // the badge is on the first line only
 				dl->AddText(ImVec2(tx, p.y + Px(9.0f) + fs), Col(Pal::desc), a_subtitle);
 				dl->PopClipRect();
 				if (badgeW > 0.0f) {
