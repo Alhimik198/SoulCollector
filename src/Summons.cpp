@@ -472,6 +472,23 @@ namespace SoulCollector
 			a_actor->GetActorRuntimeData().boolBits.any(RE::Actor::BOOL_BITS::kProcessMe),
 			static_cast<int>(a_actor->AsActorState()->GetLifeState()), IsFrozen(a_actor->GetFormID()));
 		logger::info("  longest bone step: pelvis {:.3f}, head {:.3f}, breast {:.3f}", a_slot.boneStep[0], a_slot.boneStep[1], a_slot.boneStep[2]);
+		// A bone far away from its actor stretches the mesh across the whole view: name the part.
+		if (auto* root = a_actor->Get3D()) {
+			RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_part) {
+				const auto& skin = a_part->GetGeometryRuntimeData().skinInstance;
+				if (skin && skin->skinData && skin->bones) {
+					for (std::uint32_t i = 0; i < skin->skinData->GetBoneCount(); ++i) {
+						const auto* bone = skin->bones[i];
+						if (const float off = bone ? bone->world.translate.GetDistance(root->world.translate) : 0.0f; !(off < 1500.0f)) {
+							logger::warn("  stretched part '{}': bone '{}' is {:.0f} away, at {:.0f} {:.0f} {:.0f}", a_part->name.c_str(),
+								bone->name.c_str(), off, bone->world.translate.x, bone->world.translate.y, bone->world.translate.z);
+							break;
+						}
+					}
+				}
+				return RE::BSVisit::BSVisitControl::kContinue;
+			});
+		}
 		a_slot.boneStep = {};
 		a_slot.reportWindow = a_slot.path = a_slot.longestStep = 0.0f;
 		a_slot.frames = a_slot.movedFrames = 0;
@@ -528,8 +545,32 @@ namespace SoulCollector
 	void Summons::Dress(RE::Actor* a_actor, const SoulRecipe& a_recipe)
 	{
 		auto* equip = RE::ActorEquipManager::GetSingleton();
-		if (!equip || !a_recipe.isNPC) {
-			return;  // creatures wear their body as armor: leave it alone
+		if (!equip) {
+			return;
+		}
+		if (!a_recipe.isNPC) {
+			// Creatures keep what they came with, their body may be armor. Draugr and the like also carry gear that their
+			// record got from a template: add only what is missing.
+			std::set<const RE::TESBoundObject*> on;
+			for (const auto& [obj, data] : a_actor->GetInventory()) {
+				if (obj && data.second && data.second->IsWorn()) {
+					on.insert(obj);
+				}
+			}
+			auto add = [&](const FormKey& a_key) {
+				auto* form = a_key.Resolve();
+				auto* obj = form ? form->As<RE::TESBoundObject>() : nullptr;
+				if (obj && (obj->IsArmor() || obj->IsWeapon()) && on.insert(obj).second) {
+					a_actor->AddObjectToContainer(obj, nullptr, 1, nullptr);
+					equip->EquipObject(a_actor, obj, nullptr, 1, nullptr, false, true, false, true);
+				}
+			};
+			for (const auto& key : a_recipe.worn) {
+				add(key);
+			}
+			add(a_recipe.rightHand);
+			add(a_recipe.leftHand);
+			return;
 		}
 		// Take off what the copy came with, then put on what the soul wore.
 		for (const auto& [obj, data] : a_actor->GetInventory()) {
@@ -930,7 +971,9 @@ namespace SoulCollector
 				a_slot.home.z = a_actor->GetPosition().z;
 				a_slot.settle = false;
 			}
-			a_actor->NotifyAnimationGraph("IdleForceDefaultState");  // out of whatever it was doing
+			if (a_slot.recipe.isNPC) {
+				a_actor->NotifyAnimationGraph("IdleForceDefaultState");  // out of whatever it was doing
+			}
 			a_slot.poseStage = 2;
 			a_slot.poseTimer = 0.0f;
 		} else if (a_slot.poseStage == 2 && a_slot.poseTimer >= 0.4f) {
@@ -948,7 +991,7 @@ namespace SoulCollector
 			}
 			a_slot.poseStage = 3;
 			a_slot.poseTimer = 0.0f;
-		} else if (a_slot.poseStage == 3 && a_slot.poseTimer >= (a_slot.pose > 0 ? kPoseTime : 0.3f)) {
+		} else if (a_slot.poseStage == 3 && a_slot.poseTimer >= (a_slot.pose > 0 || !a_slot.recipe.isNPC ? kPoseTime : 0.3f)) {
 			Freeze(a_actor, true);  // hold it like a statuette
 			a_actor->EnableAI(false);
 			a_slot.poseStage = 0;
@@ -1017,6 +1060,7 @@ namespace SoulCollector
 				// 3D (re)loaded: shaders and life state do not survive that.
 				s.loaded = true;
 				s.shaded = false;
+				s.shadeIn = 0.5f;
 				if (s.age > 0.5f) {
 					Apply(actor, s);
 				}
@@ -1025,8 +1069,9 @@ namespace SoulCollector
 				if (!s.dressed) {
 					s.dressed = true;
 					Dress(actor, s.recipe);
+					s.shadeIn = 0.5f;
 				}
-				if (!s.shaded) {
+				if (!s.shaded && (s.shadeIn -= a_delta) <= 0.0f) {
 					s.shaded = true;
 					auto* shader = cfg.projectionShader.Resolve();
 					if (shader && shader->Is(RE::FormType::EffectShader)) {

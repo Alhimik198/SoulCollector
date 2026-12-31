@@ -15,6 +15,8 @@
 - Service abilities of other mods (visual effects and the like) were captured with every soul.
 - Renamed items of other mods stopped stacking; now only named gems are kept apart.
 - The game could crash when a summoned soul left the world (dismissed, left behind, fallen, or while loading a save): it was deleted before the game had finished disabling it.
+- Draugr and other creatures with gear came without their armour and weapons.
+- The ghost effect missed armour whose model was still loading.
 - A soul could stay frozen in the next loaded game when a reference got the ID of a posed exhibit.
 - A damaged co-save could crash the game while loading.
 - Calling one of two gems with the same soul released both.

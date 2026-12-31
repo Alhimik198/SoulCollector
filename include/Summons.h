@@ -140,6 +140,7 @@ namespace SoulCollector
 			float               away{ 0.0f };        // without 3D, or left far behind
 			bool                dressed{ false };
 			bool                shaded{ false };
+			float               shadeIn{ 0.0f };     // seconds until the ghost effect: what was just put on needs its 3D first
 			bool                loaded{ false };
 			bool                hidden{ false };
 			bool                settle{ false };     // let it sink to the floor before it is pinned
