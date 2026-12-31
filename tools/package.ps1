@@ -30,7 +30,18 @@ if ($Release) {
     Copy-Item "$root\README.md", "$root\docs\CHANGELOG.md" $docs
     Copy-Item "$root\licenses" $docs -Recurse
     $zip = Join-Path $root "build\release\SoulCollector-$version.zip"
-    Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+    # Not Compress-Archive: in Windows PowerShell it writes "\" into the names, the ZIP standard wants "/".
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    if (Test-Path $zip) { Remove-Item $zip }
+    $archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
+    try {
+        foreach ($file in Get-ChildItem $stage -Recurse -File | Sort-Object FullName) {
+            $name = $file.FullName.Substring($stage.Length + 1).Replace('\', '/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $name, 'Optimal')
+        }
+    } finally {
+        $archive.Dispose()
+    }
     Get-FileHash $zip -Algorithm MD5 | Select-Object Hash, Path | Format-List
 } else {
     $out = Join-Path $root "build\handoff\$commit"

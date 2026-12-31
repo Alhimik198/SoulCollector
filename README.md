@@ -1,6 +1,8 @@
 # Soul Collector
 
-An SKSE plugin for Skyrim SE 1.5.97 and AE 1.6.x (one DLL, tested builds: 1.5.97 and 1.6.1170). No ESP, no scripts.
+An SKSE plugin for Skyrim SE 1.5.97 and AE 1.6.x (one DLL). No ESP, no scripts.
+
+Tested in the game on 1.6.1170. 1.5.97 is supported, but its addresses were only checked in code; the plugin has not been run on it yet.
 
 When you trap a soul, the gem remembers whose it was. The gem gets a name, the soul gets a page in your bestiary, and both can bring it back.
 
@@ -52,6 +54,8 @@ build.bat
 ## По-русски
 
 SKSE-плагин для Skyrim SE 1.5.97 и AE 1.6.x: одна DLL, без ESP и скриптов.
+
+В игре проверен на 1.6.1170. Версия 1.5.97 поддерживается, но адреса для неё сверены только по коду, в игре на ней плагин ещё не запускали.
 
 Захваченная душа помнит, чьей она была: камень получает имя, а душа страницу в бестиарии.
 
