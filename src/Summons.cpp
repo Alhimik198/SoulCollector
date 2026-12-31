@@ -397,6 +397,37 @@ namespace SoulCollector
 				func = vtbl.write_vfunc(0x2A, thunk);
 			}
 		};
+
+		// A quest saves the references its aliases hold. Of one with the "temporary" flag it saves a stand-in: the ID of the
+		// reference and of its NPC record. Ours has the flag and neither form is in the save, so on loading the stand-in
+		// takes whatever record got that ID, and destroys it a second time when it is thrown away: a crash. The alias of a
+		// summon is saved as empty; in the running game it stays filled.
+		struct SaveAliasHook
+		{
+			static void thunk(const RE::ObjectRefHandle* a_handle, RE::NiPointer<RE::TESObjectREFR>& a_out)
+			{
+				func(a_handle, a_out);
+				if (a_out && a_out->IsDynamicForm() && a_out->Is(RE::FormType::ActorCharacter) && SoulBody::IsKeptOut(a_out.get())) {
+					logger::debug("Alias with {:08X} saved as empty", a_out->GetFormID());
+					a_out.reset();
+				}
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+
+			static void Install()
+			{
+				// The only place where the function that saves an alias resolves its handle.
+				const REL::Relocation<std::uintptr_t> call{ RELOCATION_ID(24648, 25120), REL::VariantOffset(0x26, 0xB5, 0) };
+				const REL::Relocation<std::uintptr_t> resolve{ RELOCATION_ID(12203, 12331) };
+				const auto at = call.address();
+				if (*reinterpret_cast<const std::uint8_t*>(at) != 0xE8 ||
+					at + 5 + *reinterpret_cast<const std::int32_t*>(at + 1) != resolve.address()) {
+					logger::error("Summons: the alias hook does not fit this game, saves with an ally in a quest alias may crash on loading");
+					return;
+				}
+				func = SKSE::GetTrampoline().write_call<5>(at, thunk);
+			}
+		};
 	}
 
 	void Summons::InstallHooks()
@@ -406,6 +437,7 @@ namespace SoulCollector
 		SetFormIDHook::func = vtbl.write_vfunc(0x38, SetFormIDHook::thunk);
 		SaveEffectHook<RE::ShaderReferenceEffect>::Install();
 		SaveEffectHook<RE::ModelReferenceEffect>::Install();
+		SaveAliasHook::Install();
 		logger::info("Summons: hooks installed");
 	}
 
