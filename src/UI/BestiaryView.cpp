@@ -31,7 +31,8 @@ namespace SoulCollector::UI
 			std::atomic<CaptureTarget> capture{ CaptureTarget::kNone };
 			std::array<bool, 256>      heldAtCaptureStart{};
 			std::string                status;
-			bool                       emptyHall{ false };  // the first of two clicks was made
+			bool                       emptyHall{ false };   // the first of two clicks was made
+			bool                       dismissAll{ false };  // the same, asked only when an ally would be lost
 		};
 
 		ViewState& State()
@@ -51,6 +52,22 @@ namespace SoulCollector::UI
 				}
 			}
 			return out;
+		}
+
+		// Collections and groups are lowercase keys in the saved data.
+		std::string KindName(std::string_view a_key)
+		{
+			std::string name(a_key);
+			if (Lang::IsRussian()) {
+				return T(name.c_str());
+			}
+			if (name == "silverhand") {
+				return "Silver Hand";
+			}
+			if (!name.empty() && name[0] >= 'a' && name[0] <= 'z') {
+				name[0] = static_cast<char>(name[0] - 'a' + 'A');
+			}
+			return name;
 		}
 
 		std::string KeyName(std::uint32_t a_code)
@@ -175,7 +192,7 @@ namespace SoulCollector::UI
 			std::string out = a_r.raceName.empty() ? T(a_r.isNPC ? "Character" : "Creature") : a_r.raceName;
 			out += std::format("  ·  {} {}", T("Lvl"), a_r.level);
 			if (!a_r.group.empty()) {
-				out += std::format("  ·  {}", T(a_r.group.c_str()));
+				out += std::format("  ·  {}", KindName(a_r.group));
 			}
 			return out;
 		}
@@ -192,7 +209,7 @@ namespace SoulCollector::UI
 			for (std::size_t i = 0; i < kCollections.size(); ++i) {
 				a_ui.PushID(static_cast<int>(i));
 				const auto n = CountIn(a_s, static_cast<int>(i));
-				if (a_ui.NavItem(T(std::string(kCollections[i]).c_str()), std::to_string(n).c_str(), a_s.collection == static_cast<int>(i))) {
+				if (a_ui.NavItem(KindName(kCollections[i]).c_str(), std::to_string(n).c_str(), a_s.collection == static_cast<int>(i))) {
 					a_s.collection = static_cast<int>(i);
 				}
 				a_ui.PopID();
@@ -248,10 +265,10 @@ namespace SoulCollector::UI
 			}
 			a_ui.Pill(T(r.isNPC ? "Character" : "Creature"), Tone::kMuted);
 			a_ui.SameLine();
-			a_ui.Pill(T(r.category.c_str()), Tone::kMuted);
+			a_ui.Pill(KindName(r.category).c_str(), Tone::kMuted);
 			if (!r.group.empty()) {
 				a_ui.SameLine();
-				a_ui.Pill(T(r.group.c_str()), Tone::kMuted);
+				a_ui.Pill(KindName(r.group).c_str(), Tone::kMuted);
 			}
 			a_ui.Spacing();
 
@@ -405,7 +422,7 @@ namespace SoulCollector::UI
 			}
 		}
 
-		void DrawOnDisplayTab(Ui& a_ui)
+		void DrawOnDisplayTab(Ui& a_ui, ViewState& a_s)
 		{
 			const auto  list = Summons::Get().Published();
 			const auto& cfg = Config::Get();
@@ -420,10 +437,29 @@ namespace SoulCollector::UI
 				return;
 			}
 			a_ui.SameLine();
-			if (a_ui.SmallButton(T("Dismiss all"))) {
-				Queue([]() { Summons::Get().DismissAll(); });
+			// An exhibit can be called again, an ally cannot: only that is worth a question.
+			const bool ally = std::ranges::any_of(list, [](const SummonInfo& s) { return s.kind == SummonKind::kAlly; });
+			a_s.dismissAll = a_s.dismissAll && ally;
+			if (!a_s.dismissAll) {
+				if (a_ui.SmallButton(std::format("{}###dismissAll", T("Dismiss all")).c_str())) {
+					a_s.dismissAll = ally;
+					if (!ally) {
+						Queue([]() { Summons::Get().DismissAll(); });
+					}
+				}
+				a_ui.Tooltip(T("Removes every exhibit, memory and ally travelling with you. The Hall of Souls stays."));
+			} else {
+				a_ui.TextTone(Tone::kBad, T("The ally's soul will be gone for good. Dismiss everyone?"));
+				a_ui.SameLine();
+				if (a_ui.SmallButton(std::format("{}###dismissAllYes", T("Yes, everyone")).c_str())) {
+					a_s.dismissAll = false;
+					Queue([]() { Summons::Get().DismissAll(); });
+				}
+				a_ui.SameLine();
+				if (a_ui.SmallButton(std::format("{}###dismissAllNo", T("Cancel")).c_str())) {
+					a_s.dismissAll = false;
+				}
 			}
-			a_ui.Tooltip(T("Removes every exhibit, memory and ally travelling with you. The Hall of Souls stays."));
 			a_ui.Spacing();
 			int i = 0;
 			for (const auto& s : list) {
@@ -601,6 +637,15 @@ namespace SoulCollector::UI
 				}
 				a_ui.Tooltip(T("The bestiary key opens a window drawn by SKSE Menu Framework, in its theme. The bestiary is in the framework's menu either way."));
 			}
+			if (!UsesMenuFramework()) {
+				float percent = std::round(cfg.uiScale * 100.0f);
+				a_ui.SetNextItemWidth(260.0f);
+				if (a_ui.SliderFloat(std::format("{}###uiScale", T("Window size")).c_str(), &percent, 50.0f, 200.0f, "%.0f%%")) {
+					cfg.uiScale = std::round(percent / 5.0f) * 0.05f;
+					changed = true;
+				}
+				a_ui.Tooltip(T("Size of this window and its text. 100% already follows your screen's resolution. Applied when you let go of the slider."));
+			}
 			a_ui.EndSection();
 			a_ui.Spacing();
 
@@ -718,7 +763,7 @@ namespace SoulCollector::UI
 			const auto shown = std::ranges::count_if(Summons::Get().Published(), [](const SummonInfo& x) { return x.kind != SummonKind::kHall; });
 			if (a_ui.BeginTabItem(std::format("{} ({})###tab-display", T("On display"), shown).c_str())) {
 				g_tab = "display";
-				DrawOnDisplayTab(a_ui);
+				DrawOnDisplayTab(a_ui, s);
 				a_ui.EndTabItem();
 			}
 			const auto halls = std::ranges::count_if(Summons::Get().Published(), [](const SummonInfo& x) { return x.kind == SummonKind::kHall; });
@@ -779,6 +824,7 @@ namespace SoulCollector::UI
 	void Close()
 	{
 		State().capture = CaptureTarget::kNone;
+		State().dismissAll = State().emptyHall = false;
 		MenuFrameworkHost::SetOpen(false);
 		OverlayHost::SetOpen(false);
 	}

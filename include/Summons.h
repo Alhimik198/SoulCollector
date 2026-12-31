@@ -34,7 +34,7 @@ namespace SoulCollector
 		{ "Meditate", 0x0F6CBD },
 		{ "Sit cross-legged", 0x0C4EFB },
 		{ "Wounded", 0x0D873A },
-		{ "Arms crossed", 0x0FF7F4 },
+		{ "Hands behind back", 0x0B240A },  // was IdleOffsetArmsCrossedStart: accepted, but the arms stay down
 		{ "Warm hands", 0x019793 },
 		{ "Examine", 0x075C3D },
 	} };
@@ -152,6 +152,8 @@ namespace SoulCollector
 			bool                shattered{ false };
 			int                 poseStage{ 0 };      // 1 = settle, 2 = out of the old pose, 3 = holding until it freezes
 			float               poseTimer{ 0.0f };
+			float               poseStill{ 0.0f };   // how long the skeleton has not moved in front of the camera
+			RE::NiPoint3        poseProbe{};         // where a hand and the head were, to see that it moves
 			// Motion report for the log, for a while after each order (bLogMotion).
 			float               reportFor{ 0.0f };
 			float               reportWindow{ 0.0f };

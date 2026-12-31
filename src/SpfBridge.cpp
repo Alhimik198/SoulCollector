@@ -205,7 +205,7 @@ namespace SoulCollector::SpfBridge
 			const auto& c = Config::Get();
 			return { { "language", c.language }, { "window", c.windowMode }, { "drop_calls", c.dropCalls }, { "upkeep", c.allyUpkeep },
 				{ "magicka_per_second", Num(c.allyMagickaPerSecond) }, { "ally_seconds", Num(c.allyDuration) }, { "max_exhibits", c.maxExhibits },
-				{ "max_hall", c.maxHall }, { "log_motion", c.logMotion }, { "log_recipes", c.logRecipes }, { "bestiary_key", c.bestiaryKey },
+				{ "max_hall", c.maxHall }, { "ui_scale", Num(c.uiScale) }, { "log_motion", c.logMotion }, { "log_recipes", c.logRecipes }, { "bestiary_key", c.bestiaryKey },
 				{ "gem_key", c.projectionKey }, { "order_key", c.orderKey }, { "dismiss_key", c.dismissKey } };
 		}
 
@@ -575,6 +575,7 @@ namespace SoulCollector::SpfBridge
 			const auto drop = Flag(a_args, "drop_calls"), motion = Flag(a_args, "log_motion"), recipes = Flag(a_args, "log_recipes");
 			const auto magicka = Number(a_args, "magicka_per_second", 0.0f, 50.0f), seconds = Number(a_args, "ally_seconds", 0.0f, 900.0f);
 			const auto exhibits = Number(a_args, "max_exhibits", 1.0f, 50.0f), hall = Number(a_args, "max_hall", 1.0f, 500.0f);
+			const auto scale = Number(a_args, "ui_scale", 0.5f, 3.0f);
 			const bool save = Flag(a_args, "save").value_or(false);
 			const auto oneOf = [](const std::optional<std::string>& a_v, const char* a_name, const char* a_a, const char* a_b) {
 				if (a_v && *a_v != a_a && *a_v != a_b) {
@@ -604,6 +605,7 @@ namespace SoulCollector::SpfBridge
 				put(seconds, c.allyDuration);
 				put(exhibits, c.maxExhibits);
 				put(hall, c.maxHall);
+				put(scale, c.uiScale);
 				if (save) {
 					c.Save();
 				}
@@ -628,7 +630,7 @@ namespace SoulCollector::SpfBridge
 				R"({"id":"str?","x":"float?","y":"float?","z":"float?","yaw":"float?","face":"bool?","handles":"bool?"})", &Arrange },
 			{ "dismiss", "Send away one summon, everybody but the hall (all), the hall (hall).", R"({"id":"str?","all":"bool?","hall":"bool?"})", &Dismiss },
 			{ "set", "Change settings for this session; save writes them to the INI.",
-				R"({"language":"str?","window":"str?","drop_calls":"bool?","upkeep":"str?","magicka_per_second":"float?","ally_seconds":"float?","max_exhibits":"int?","max_hall":"int?","log_motion":"bool?","log_recipes":"bool?","save":"bool?"})", &Set },
+				R"({"language":"str?","window":"str?","drop_calls":"bool?","upkeep":"str?","magicka_per_second":"float?","ally_seconds":"float?","max_exhibits":"int?","max_hall":"int?","ui_scale":"float?","log_motion":"bool?","log_recipes":"bool?","save":"bool?"})", &Set },
 		};
 
 		// ---- SPF's side ----------------------------------------------------------------------------

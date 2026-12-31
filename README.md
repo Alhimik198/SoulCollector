@@ -17,7 +17,7 @@ When you trap a soul, the gem remembers whose it was. The gem gets a name, the s
 - **Exhibits.** Free ghostly copies from the bestiary. They never fight. Pose them, move and turn them with handles, or let them follow you.
 - **Hall of Souls.** Pin exhibits in place, in your home or anywhere, standing or wandering. They are there when you come back.
 
-The interface is English by default; Russian is in Settings. All settings are in the bestiary window and in `SKSE/Plugins/SoulCollector.ini`.
+The interface is English by default; Russian is in Settings. The window follows your screen resolution, its size can be changed in Settings. All settings are in the bestiary window and in `SKSE/Plugins/SoulCollector.ini`.
 
 ## Requirements
 
@@ -28,7 +28,8 @@ SKSE64 and Address Library for SKSE Plugins. Optional: SKSE Menu Framework (adds
 - Summoned souls are never written into the game's save. The plugin keeps them in its own SKSE co-save and brings them back after loading.
 - The original characters are not touched: a summon lives on a record of its own.
 - Named gems of different souls never stack with each other. Other items are not affected.
-- Removing the plugin: load your save with version 1.0 or newer, send everyone away (**Dismiss all** on the On display tab, **Empty the hall** on the Hall of Souls tab) and save. Gems keep their names. Versions before 1.0 kept exhibits in the save itself; loading and saving once with 1.0 takes them out.
+- To uninstall: save, leave the game and remove the files. Nobody has to be dismissed first: no summoned soul is in the save. Soul gems stay in your bags with their names; the bestiary and the Hall of Souls are gone after the next save without the plugin.
+- If you used a version before 1.0, load and save once with 1.0 before you uninstall: old versions kept exhibits in the save itself, 1.0 takes them out.
 
 ## Building
 
@@ -65,4 +66,4 @@ SKSE-плагин для Skyrim SE 1.5.97 и AE 1.6.x: одна DLL, без ESP 
 
 По умолчанию интерфейс английский, русский включается в настройках окна бестиария.
 
-Призванные не попадают в сохранение игры: плагин хранит их в своём файле SKSE и возвращает после загрузки. Перед удалением мода загрузите игру с версией 1.0 или новее, отпустите всех («На виду» и «Очистить зал» в Зале душ) и сохранитесь.
+Призванные не попадают в сохранение игры: плагин хранит их в своём файле SKSE и возвращает после загрузки. Чтобы удалить мод, сохранитесь, выйдите из игры и уберите файлы. Отпускать никого не нужно. Камни душ останутся с именами, а бестиарий и Зал душ исчезнут после первого сохранения без плагина. Если вы играли с версией до 1.0, сначала один раз загрузитесь и сохранитесь с 1.0: старые версии держали экспонаты в самом сохранении.

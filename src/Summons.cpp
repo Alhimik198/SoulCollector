@@ -975,10 +975,48 @@ namespace SoulCollector
 		return a_slot.kind == SummonKind::kMemory ? cfg.projectionDuration : -1.0f;
 	}
 
+	namespace
+	{
+		constexpr float kStillLimit = 4.0f;  // seen by the camera and motionless this long: it has no animation to wait for
+
+		// Sum of a hand's and the head's place: changes with every step of the animation, even plain breathing.
+		std::optional<RE::NiPoint3> Probe(RE::Actor* a_actor)
+		{
+			auto* root = a_actor->Get3D();
+			auto* hand = root ? root->GetObjectByName("NPC L Hand [LHnd]") : nullptr;
+			auto* head = root ? root->GetObjectByName("NPC Head [Head]") : nullptr;
+			if (!hand || !head) {
+				return std::nullopt;
+			}
+			return hand->world.translate + head->world.translate;
+		}
+
+		bool InFrontOfCamera(RE::Actor* a_actor)
+		{
+			auto* cam = RE::Main::WorldRootCamera();
+			if (!cam) {
+				return false;
+			}
+			const auto to = a_actor->GetPosition() - cam->world.translate;
+			const auto ahead = cam->world.rotate * RE::NiPoint3{ 1.0f, 0.0f, 0.0f };
+			return to.Dot(ahead) > 0.7f * to.Length();
+		}
+	}
+
 	void Summons::TickPose(RE::Actor* a_actor, Slot& a_slot, float a_delta)
 	{
 		if (a_slot.poseStage == 0) {
 			return;
+		}
+		// The game animates an actor behind the camera rarely or not at all. Only the time its skeleton moves counts,
+		// or it would freeze halfway into the pose.
+		if (const auto probe = a_slot.poseStage > 1 && a_slot.recipe.isNPC ? Probe(a_actor) : std::nullopt) {
+			const bool moved = probe->GetDistance(a_slot.poseProbe) > 0.0001f;
+			a_slot.poseProbe = *probe;
+			a_slot.poseStill = moved ? 0.0f : a_slot.poseStill + (InFrontOfCamera(a_actor) ? a_delta : 0.0f);
+			if (!moved && a_slot.poseStill < kStillLimit) {
+				return;
+			}
 		}
 		a_slot.poseTimer += a_delta;
 		if (a_slot.poseStage == 1 && a_slot.poseTimer >= (a_slot.settle ? kSettleTime : 0.2f)) {
@@ -992,6 +1030,7 @@ namespace SoulCollector
 			}
 			a_slot.poseStage = 2;
 			a_slot.poseTimer = 0.0f;
+			a_slot.poseStill = 0.0f;
 		} else if (a_slot.poseStage == 2 && a_slot.poseTimer >= 0.4f) {
 			const auto& pose = kPoses[static_cast<std::size_t>(a_slot.pose)];
 			auto*       idle = a_slot.pose > 0 && a_slot.recipe.isNPC ? RE::TESForm::LookupByID<RE::TESIdleForm>(pose.idle) : nullptr;

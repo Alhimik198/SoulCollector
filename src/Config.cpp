@@ -57,6 +57,7 @@ namespace SoulCollector
 		WriteValue(file, L"Bestiary", L"iMaxExhibits", std::to_string(maxExhibits));
 		WriteValue(file, L"Bestiary", L"sLanguage", language);
 		WriteValue(file, L"Bestiary", L"sWindow", windowMode);
+		WriteValue(file, L"Bestiary", L"fUIScale", std::format("{:g}", uiScale));
 		WriteValue(file, L"Bestiary", L"iMaxHall", std::to_string(maxHall));
 		WriteValue(file, L"Ally", L"bEnableAlly", enableAlly ? "1" : "0");
 		WriteValue(file, L"Ally", L"bDropCalls", dropCalls ? "1" : "0");

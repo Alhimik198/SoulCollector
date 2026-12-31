@@ -22,6 +22,18 @@ set(ENABLE_SKYRIM_AE ON CACHE BOOL "Enable Skyrim AE" FORCE)
 set(ENABLE_SKYRIM_VR OFF CACHE BOOL "Enable Skyrim VR" FORCE)
 set(BUILD_TESTS OFF CACHE BOOL "Disable tests" FORCE)
 
+# Source paths end up in the DLL (std::source_location, __FILE__) and would show folders of the building machine.
+if(MSVC)
+    cmake_path(GET CMAKE_CURRENT_SOURCE_DIR PARENT_PATH SC_TRIM_OWN)
+    cmake_path(ABSOLUTE_PATH COMMONLIB_SSE_FOLDER NORMALIZE OUTPUT_VARIABLE SC_TRIM_LIB)
+    cmake_path(GET SC_TRIM_LIB PARENT_PATH SC_TRIM_LIB)
+    foreach(dir IN ITEMS "${SC_TRIM_LIB}" "${SC_TRIM_OWN}")
+        cmake_path(NATIVE_PATH dir dir)
+        add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/d1trimfile:${dir}\\>")
+    endforeach()
+    add_link_options("/PDBALTPATH:%_PDB%")
+endif()
+
 find_package(spdlog CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 

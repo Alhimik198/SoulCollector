@@ -31,6 +31,12 @@ namespace SoulCollector::UI::OverlayHost
 		WNDPROC               g_origWndProc = nullptr;
 		std::uint32_t         g_disabledControls = 0;
 		bool                  g_controlsLocked = false;
+		float                 g_scale = 1.0f;          // of the window and its text: screen height times the player's setting
+		bool                  g_scaleChanged = false;  // the window takes its size anew
+
+		// Sizes in this file are written for a scale of 1.
+		float  Px(float a_v) { return a_v * g_scale; }
+		ImVec2 Px(float a_x, float a_y) { return ImVec2(a_x * g_scale, a_y * g_scale); }
 
 		ImFont* g_titleFont = nullptr;
 
@@ -108,7 +114,10 @@ namespace SoulCollector::UI::OverlayHost
 
 		void ApplyTheme()
 		{
-			auto& st = ImGui::GetStyle();
+			auto&       st = ImGui::GetStyle();
+			const float fontSize = st.FontSizeBase;
+			st = ImGuiStyle();  // scaling starts from the plain sizes every time
+			st.FontSizeBase = fontSize;
 			st.WindowPadding = ImVec2(18, 14);
 			st.FramePadding = ImVec2(10, 6);
 			st.ItemSpacing = ImVec2(10, 7);
@@ -155,6 +164,22 @@ namespace SoulCollector::UI::OverlayHost
 			c[ImGuiCol_ScrollbarGrabActive] = Pal::gold;
 			c[ImGuiCol_TitleBg] = Pal::panelBg;
 			c[ImGuiCol_TitleBgActive] = Pal::panelBg;
+			st.ScaleAllSizes(g_scale);
+			st.FontScaleMain = g_scale;
+		}
+
+		// 18 px text suits a screen 960 px high; taller screens get a larger window. Between frames only.
+		void UpdateScale(const ImGuiIO& a_io)
+		{
+			const float screen = std::clamp(std::min(a_io.DisplaySize.x / 1600.0f, a_io.DisplaySize.y / 960.0f), 0.8f, 4.0f);
+			const float want = screen * Config::Get().uiScale;
+			// Not while the mouse is down: the slider that sets it would run away from the pointer.
+			if (a_io.DisplaySize.y <= 0.0f || a_io.MouseDown[0] || std::abs(want - g_scale) < 0.001f) {
+				return;
+			}
+			g_scale = want;
+			g_scaleChanged = true;
+			ApplyTheme();
 		}
 
 		// First UTF-8 character of a name, for the monogram in a card.
@@ -187,37 +212,37 @@ namespace SoulCollector::UI::OverlayHost
 			{
 				auto*        dl = ImGui::GetWindowDrawList();
 				const ImVec2 p = ImGui::GetCursorScreenPos();
-				ImGui::Indent(10.0f);
+				ImGui::Indent(Px(10.0f));
 				ImGui::PushStyleColor(ImGuiCol_Text, Pal::desc);
 				ImGui::TextWrapped("%s", a_text);
 				ImGui::PopStyleColor();
-				ImGui::Unindent(10.0f);
+				ImGui::Unindent(Px(10.0f));
 				const float y1 = ImGui::GetItemRectMax().y;
-				dl->AddRectFilled(ImVec2(p.x, p.y + 2), ImVec2(p.x + 2.5f, y1 - 1), Col(Pal::gold, 0.55f), 1.0f);
+				dl->AddRectFilled(ImVec2(p.x, p.y + 2), ImVec2(p.x + Px(2.5f), y1 - 1), Col(Pal::gold, 0.55f), 1.0f);
 			}
 			void Pill(const char* a_text, Tone a_tone) override
 			{
 				const ImVec2 ts = ImGui::CalcTextSize(a_text);
 				const ImVec2 p = ImGui::GetCursorScreenPos();
-				const ImVec2 size(ts.x + 16.0f, ts.y + 6.0f);
+				const ImVec2 size(ts.x + Px(16.0f), ts.y + Px(6.0f));
 				const ImVec4 col = ToneColor(a_tone);
 				auto*        dl = ImGui::GetWindowDrawList();
 				dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), Col(col, 0.14f), size.y * 0.5f);
 				dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y), Col(col, 0.6f), size.y * 0.5f);
-				dl->AddText(ImVec2(p.x + 8.0f, p.y + 3.0f), Col(col), a_text);
+				dl->AddText(ImVec2(p.x + Px(8.0f), p.y + Px(3.0f)), Col(col), a_text);
 				ImGui::Dummy(size);
 			}
 			void Row(const char* a_label, const char* a_value) override
 			{
 				const float x = ImGui::GetCursorPosX();
 				ImGui::TextColored(Pal::desc, "%s", a_label);
-				ImGui::SameLine(x + std::max(140.0f, ImGui::GetContentRegionAvail().x * 0.42f));
+				ImGui::SameLine(x + std::max(Px(140.0f), ImGui::GetContentRegionAvail().x * 0.42f));
 				ImGui::TextColored(Pal::title, "%s", a_value);
 			}
 			void Tooltip(const char* a_text) override
 			{
 				if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
-					ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12, 9));
+					ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, Px(12, 9));
 					ImGui::PushStyleColor(ImGuiCol_Border, Pal::frame);
 					if (ImGui::BeginTooltip()) {
 						ImGui::PushTextWrapPos(ImGui::GetFontSize() * 22.0f);
@@ -235,7 +260,7 @@ namespace SoulCollector::UI::OverlayHost
 			bool BeginChild(const char* a_id, float a_w, float a_h, bool a_border) override
 			{
 				ImGui::PushStyleColor(ImGuiCol_ChildBg, Pal::paneBg);
-				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 10));
+				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, Px(10, 10));
 				const bool open = ImGui::BeginChild(a_id, ImVec2(a_w, a_h), ImGuiChildFlags_AlwaysUseWindowPadding | (a_border ? ImGuiChildFlags_Borders : 0));
 				ImGui::PopStyleVar();
 				ImGui::PopStyleColor();
@@ -246,7 +271,7 @@ namespace SoulCollector::UI::OverlayHost
 			{
 				ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(Pal::cellTop.x, Pal::cellTop.y, Pal::cellTop.z, 0.55f));
 				ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(Pal::cellEdge.x, Pal::cellEdge.y, Pal::cellEdge.z, 1.0f));
-				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 10));
+				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, Px(14, 10));
 				ImGui::BeginChild(a_title, ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
 				ImGui::TextColored(Pal::gold, "%s", a_title);
 				ImGui::Spacing();
@@ -261,7 +286,7 @@ namespace SoulCollector::UI::OverlayHost
 			void EndTabBar() override { ImGui::EndTabBar(); }
 			bool BeginTabItem(const char* a_label) override
 			{
-				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(16, 7));
+				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, Px(16, 7));
 				const bool open = ImGui::BeginTabItem(a_label, nullptr, TakeTab(a_label) ? ImGuiTabItemFlags_SetSelected : 0);
 				ImGui::PopStyleVar();
 				if (open) {
@@ -272,13 +297,13 @@ namespace SoulCollector::UI::OverlayHost
 			void EndTabItem() override { ImGui::EndTabItem(); }
 			void PushID(int a_id) override { ImGui::PushID(a_id); }
 			void PopID() override { ImGui::PopID(); }
-			void SetNextItemWidth(float a_w) override { ImGui::SetNextItemWidth(a_w); }
+			void SetNextItemWidth(float a_w) override { ImGui::SetNextItemWidth(a_w > 0.0f ? Px(a_w) : a_w); }
 			float AvailWidth() override { return ImGui::GetContentRegionAvail().x; }
 			float AvailHeight() override { return ImGui::GetContentRegionAvail().y; }
 			bool Button(const char* a_label) override { return ImGui::Button(a_label); }
 			bool SmallButton(const char* a_label) override
 			{
-				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(9, 3));
+				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, Px(9, 3));
 				const bool clicked = ImGui::Button(a_label);
 				ImGui::PopStyleVar();
 				return clicked;
@@ -286,7 +311,7 @@ namespace SoulCollector::UI::OverlayHost
 			bool PrimaryButton(const char* a_label, bool a_enabled) override
 			{
 				const ImVec2 p = ImGui::GetCursorScreenPos();
-				const ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() + 12.0f);
+				const ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() + Px(12.0f));
 				ImGui::BeginDisabled(!a_enabled);
 				const bool clicked = ImGui::InvisibleButton(a_label, size);
 				ImGui::EndDisabled();
@@ -305,7 +330,7 @@ namespace SoulCollector::UI::OverlayHost
 			bool KeyChip(const char* a_label, bool a_capturing) override
 			{
 				const ImVec2 ts = ImGui::CalcTextSize(a_label);
-				const ImVec2 size(std::max(ts.x + 26.0f, 96.0f), ImGui::GetFrameHeight());
+				const ImVec2 size(std::max(ts.x + Px(26.0f), Px(96.0f)), ImGui::GetFrameHeight());
 				const ImVec2 p = ImGui::GetCursorScreenPos();
 				const bool   clicked = ImGui::InvisibleButton("##keychip", size);
 				const bool   hov = ImGui::IsItemHovered();
@@ -322,21 +347,21 @@ namespace SoulCollector::UI::OverlayHost
 			bool NavItem(const char* a_label, const char* a_count, bool a_selected) override
 			{
 				const ImVec2 p = ImGui::GetCursorScreenPos();
-				const ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() + 4.0f);
+				const ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() + Px(4.0f));
 				const bool   clicked = ImGui::InvisibleButton(a_label, size);
 				const bool   hov = ImGui::IsItemHovered();
 				auto*        dl = ImGui::GetWindowDrawList();
 				const ImVec2 p1(p.x + size.x, p.y + size.y);
 				if (a_selected) {
 					dl->AddRectFilledMultiColor(p, p1, Col(Pal::activeTop), Col(Pal::activeTop), Col(Pal::activeBottom), Col(Pal::activeBottom));
-					dl->AddRectFilled(p, ImVec2(p.x + 3.0f, p1.y), Col(Pal::gold), 1.0f);
+					dl->AddRectFilled(p, ImVec2(p.x + Px(3.0f), p1.y), Col(Pal::gold), 1.0f);
 				} else if (hov) {
 					dl->AddRectFilled(p, p1, Col(Pal::cellTopHover, 0.8f), 3.0f);
 				}
 				const float ty = p.y + (size.y - ImGui::GetFontSize()) * 0.5f;
-				dl->AddText(ImVec2(p.x + 12.0f, ty), Col(a_selected ? Pal::gold : Pal::label), a_label);
+				dl->AddText(ImVec2(p.x + Px(12.0f), ty), Col(a_selected ? Pal::gold : Pal::label), a_label);
 				const ImVec2 cs = ImGui::CalcTextSize(a_count);
-				dl->AddText(ImVec2(p1.x - cs.x - 10.0f, ty), Col(a_selected ? Pal::title : Pal::desc), a_count);
+				dl->AddText(ImVec2(p1.x - cs.x - Px(10.0f), ty), Col(a_selected ? Pal::title : Pal::desc), a_count);
 				return clicked;
 			}
 			bool Card(const char* a_id, const char* a_title, const char* a_subtitle, const char* a_badge, bool a_selected, bool a_accent,
@@ -345,7 +370,7 @@ namespace SoulCollector::UI::OverlayHost
 				ImGui::PushID(a_id);
 				const float  fs = ImGui::GetFontSize();
 				const ImVec2 p = ImGui::GetCursorScreenPos();
-				const ImVec2 size(ImGui::GetContentRegionAvail().x, fs * 2.0f + 18.0f);
+				const ImVec2 size(ImGui::GetContentRegionAvail().x, fs * 2.0f + Px(18.0f));
 				const bool   clicked = ImGui::InvisibleButton("##card", size);
 				const bool   hov = ImGui::IsItemHovered();
 				auto*        dl = ImGui::GetWindowDrawList();
@@ -355,25 +380,25 @@ namespace SoulCollector::UI::OverlayHost
 				dl->AddRect(p, p1, Col(a_selected ? Pal::gold : hov ? Pal::cellEdgeHover : Pal::cellEdge), 4.0f, 0, a_selected ? 1.6f : 1.0f);
 				// Monogram medallion: gold ring for unique characters.
 				const float  r = size.y * 0.32f;
-				const ImVec2 c(p.x + 10.0f + r, p.y + size.y * 0.5f);
+				const ImVec2 c(p.x + Px(10.0f) + r, p.y + size.y * 0.5f);
 				dl->AddCircleFilled(c, r, Col(Pal::cellBottom), 28);
 				dl->AddCircle(c, r, Col(a_accent ? Pal::gold : Pal::frame, a_accent ? 1.0f : 0.7f), 28, a_accent ? 2.0f : 1.2f);
 				const auto   glyph = FirstGlyph(a_title);
 				const ImVec2 gs = ImGui::CalcTextSize(glyph.c_str());
 				dl->AddText(ImVec2(c.x - gs.x * 0.5f, c.y - gs.y * 0.5f), Col(a_accent ? Pal::gold : Pal::label), glyph.c_str());
 				// Texts.
-				const float tx = c.x + r + 12.0f;
-				const float badgeW = a_badge && *a_badge ? ImGui::CalcTextSize(a_badge).x + 12.0f : 0.0f;
-				dl->PushClipRect(ImVec2(tx, p.y), ImVec2(p1.x - badgeW - 6.0f, p1.y), true);
-				dl->AddText(ImVec2(tx, p.y + 7.0f), Col(a_selected ? Pal::gold : Pal::title), a_title);
-				dl->AddText(ImVec2(tx, p.y + 9.0f + fs), Col(Pal::desc), a_subtitle);
+				const float tx = c.x + r + Px(12.0f);
+				const float badgeW = a_badge && *a_badge ? ImGui::CalcTextSize(a_badge).x + Px(12.0f) : 0.0f;
+				dl->PushClipRect(ImVec2(tx, p.y), ImVec2(p1.x - badgeW - Px(6.0f), p1.y), true);
+				dl->AddText(ImVec2(tx, p.y + Px(7.0f)), Col(a_selected ? Pal::gold : Pal::title), a_title);
+				dl->AddText(ImVec2(tx, p.y + Px(9.0f) + fs), Col(Pal::desc), a_subtitle);
 				dl->PopClipRect();
 				if (badgeW > 0.0f) {
-					dl->AddText(ImVec2(p1.x - badgeW, p.y + 7.0f), Col(Pal::gold), a_badge);
+					dl->AddText(ImVec2(p1.x - badgeW, p.y + Px(7.0f)), Col(Pal::gold), a_badge);
 				}
 				if (a_dimmed) {
 					// On display: a green dot in the corner.
-					dl->AddCircleFilled(ImVec2(p1.x - 10.0f, p1.y - 10.0f), 4.0f, Col(Pal::good), 12);
+					dl->AddCircleFilled(ImVec2(p1.x - Px(10.0f), p1.y - Px(10.0f)), Px(4.0f), Col(Pal::good), 12);
 				}
 				ImGui::PopID();
 				return clicked;
@@ -843,7 +868,6 @@ namespace SoulCollector::UI::OverlayHost
 				io.DisplaySize = ImVec2(width, height);
 			}
 			io.MouseDrawCursor = true;
-			io.FontGlobalScale = Config::Get().uiScale;
 			if (const auto step = NextPointerStep()) {
 				io.AddMousePosEvent(step->x * io.DisplaySize.x, step->y * io.DisplaySize.y);
 				io.AddMouseButtonEvent(0, step->down);
@@ -858,6 +882,7 @@ namespace SoulCollector::UI::OverlayHost
 				io.AddMouseButtonEvent(0, (::GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);
 				io.AddMouseButtonEvent(1, (::GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0);
 			}
+			UpdateScale(io);
 			ImGui::NewFrame();
 
 			static OverlayUi real;
@@ -893,14 +918,15 @@ namespace SoulCollector::UI::OverlayHost
 				bg->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y), dimFar, dimNear, dimNear, dimFar);
 				bg->AddRectFilledMultiColor(ImVec2(io.DisplaySize.x * 0.5f, 0), io.DisplaySize, dimNear, dimFar, dimFar, dimNear);
 			}
-			ImGui::SetNextWindowSize(ImVec2(std::min(1180.0f, io.DisplaySize.x * 0.9f), std::min(720.0f, io.DisplaySize.y * 0.85f)), ImGuiCond_FirstUseEver);
-			ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+			const auto place = std::exchange(g_scaleChanged, false) ? ImGuiCond_Always : ImGuiCond_FirstUseEver;
+			ImGui::SetNextWindowSize(ImVec2(std::min(Px(1180.0f), io.DisplaySize.x * 0.92f), std::min(Px(720.0f), io.DisplaySize.y * 0.88f)), place);
+			ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), place, ImVec2(0.5f, 0.5f));
 			if (ImGui::Begin("###SoulCollectorBestiary", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse)) {
 				// Header: title, status, close button; a gold rule under it.
 				auto*        dl = ImGui::GetWindowDrawList();
 				const ImVec2 wp = ImGui::GetWindowPos();
 				const ImVec2 ws = ImGui::GetWindowSize();
-				dl->AddRectFilledMultiColor(wp, ImVec2(wp.x + ws.x, wp.y + 64.0f), Col(Pal::cellTop), Col(Pal::cellTop), Col(Pal::panelBg), Col(Pal::panelBg));
+				dl->AddRectFilledMultiColor(wp, ImVec2(wp.x + ws.x, wp.y + Px(64.0f)), Col(Pal::cellTop), Col(Pal::cellTop), Col(Pal::panelBg), Col(Pal::panelBg));
 				if (g_titleFont) {
 					ImGui::PushFont(g_titleFont);
 				}
@@ -909,18 +935,18 @@ namespace SoulCollector::UI::OverlayHost
 					ImGui::PopFont();
 				}
 				ImGui::SameLine();
-				ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f);
+				ImGui::SetCursorPosY(ImGui::GetCursorPosY() + Px(8.0f));
 				ImGui::TextColored(Pal::desc, "%s", HeaderStatus().c_str());
-				const float closeW = ImGui::CalcTextSize("×").x + 20.0f;
+				const float closeW = ImGui::CalcTextSize("×").x + Px(20.0f);
 				ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - closeW);
 				ImGui::SetCursorPosY(ImGui::GetStyle().WindowPadding.y);
 				if (ui.SmallButton("×")) {
 					open = false;
 				}
 				ui.Tooltip(Lang::T("Close (Esc)"));
-				const float ry = ImGui::GetCursorScreenPos().y + 2.0f;
-				dl->AddLine(ImVec2(wp.x + 12.0f, ry), ImVec2(wp.x + ws.x - 12.0f, ry), Col(Pal::gold, 0.45f), 1.0f);
-				ImGui::Dummy(ImVec2(0, 6));
+				const float ry = ImGui::GetCursorScreenPos().y + Px(2.0f);
+				dl->AddLine(ImVec2(wp.x + Px(12.0f), ry), ImVec2(wp.x + ws.x - Px(12.0f), ry), Col(Pal::gold, 0.45f), 1.0f);
+				ImGui::Dummy(Px(0, 6));
 				DrawBestiary(ui);
 				dl->AddRect(ImVec2(wp.x + 3, wp.y + 3), ImVec2(wp.x + ws.x - 3, wp.y + ws.y - 3), IM_COL32(0, 0, 0, 120), 5.0f);
 			}
