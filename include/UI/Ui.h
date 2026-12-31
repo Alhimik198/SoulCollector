@@ -74,6 +74,11 @@ namespace SoulCollector::UI
 	[[nodiscard]] bool IsOpen();
 	[[nodiscard]] bool UsesMenuFramework();
 
+	inline constexpr std::array<std::string_view, 5> kTabs{ "bestiary", "display", "hall", "arrange", "settings" };
+	void                      SelectTab(std::string_view a_tab);  // shown the next time the window is drawn
+	[[nodiscard]] std::string CurrentTab();                       // the one drawn last
+	[[nodiscard]] bool        TakeTab(const char* a_label);       // backends: true once for the tab to be selected
+
 	// Hotkey capture from the settings tab. Keys come from the game's input events (own window) or, where
 	// those are swallowed (SKSE Menu Framework), from polling the keyboard while the settings are drawn.
 	[[nodiscard]] bool IsCapturingKey();

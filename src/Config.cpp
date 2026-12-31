@@ -75,6 +75,7 @@ namespace SoulCollector
 		captureNPCs = ReadBool(file, L"General", L"bCaptureNPCs", captureNPCs);
 		captureCreatures = ReadBool(file, L"General", L"bCaptureCreatures", captureCreatures);
 		logRecipes = ReadBool(file, L"General", L"bLogRecipes", logRecipes);
+		logMotion = ReadBool(file, L"General", L"bLogMotion", logMotion);
 		{
 			wchar_t buf[256]{};
 			GetPrivateProfileStringW(L"General", L"sGemNameFormat", L"", buf, 256, file.c_str());

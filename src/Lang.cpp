@@ -102,7 +102,7 @@ namespace SoulCollector::Lang
 				{ "Place exhibits exactly where you want them. Press Arrange: the window steps aside and handles appear on the exhibit. Drag the coloured arrows to move it along an axis, the orange square to slide it over the floor, the centre dot to move it in your view; switch to Turn and drag the ring to rotate it. Hold Shift for fine steps, press Done to come back. Set up your view before you start: the camera stays put while arranging.", "Ставьте экспонаты точно туда, куда хотите. Нажмите «Расстановка»: окно уйдёт, на экспонате появится манипулятор. Цветные стрелки двигают вдоль оси, оранжевый квадрат — по полу, точка в центре — в плоскости взгляда; в режиме «Поворот» тяните кольцо. Shift — точные шаги, «Готово» — вернуться. Выберите ракурс заранее: во время расстановки камера не двигается." },
 				{ "Nobody to arrange yet: summon an exhibit from the Bestiary tab first.", "Пока некого расставлять: сначала вызовите экспонат на вкладке «Бестиарий»." },
 				{ "Previous pose", "Предыдущая поза" },
-				{ "Next pose. The exhibit takes it in a couple of seconds and holds it like a statuette.", "Следующая поза. Экспонат примет её за пару секунд и замрёт, как статуэтка." },
+				{ "Next pose. The exhibit vanishes for a moment and comes back in it, still as a statuette.", "Следующая поза. Экспонат на миг исчезнет и вернётся уже в ней, неподвижный, как статуэтка." },
 				{ "Interface", "Интерфейс" },
 				{ "Call the ally from a gem", "Вызвать союзника из камня" },
 				{ "Order the one in sight", "Приказ тому, на кого смотрите" },

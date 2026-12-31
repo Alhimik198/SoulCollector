@@ -450,7 +450,7 @@ namespace SoulCollector
 				}
 			}
 		}
-		const auto text = j.dump();
+		const auto text = j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 		const auto size = static_cast<std::uint32_t>(text.size());
 		if (!a_intfc->OpenRecord(kRecordType, kRecordVersion) || !a_intfc->WriteRecordData(size) ||
 			!a_intfc->WriteRecordData(text.data(), size)) {
@@ -536,6 +536,16 @@ namespace SoulCollector
 			}
 		}
 		return std::nullopt;
+	}
+
+	std::vector<SoulStore::GemInfo> SoulStore::Gems() const
+	{
+		std::lock_guard      lock(mutex_);
+		std::vector<GemInfo> out;
+		for (const auto& [name, recipe] : recipes_) {
+			out.push_back({ name, recipe.name, inPlayer_.contains(name) });
+		}
+		return out;
 	}
 
 	std::size_t SoulStore::Count() const

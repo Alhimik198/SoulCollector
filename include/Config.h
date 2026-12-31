@@ -8,7 +8,8 @@ namespace SoulCollector
 	{
 		bool  captureNPCs{ true };
 		bool  captureCreatures{ true };
-		bool  logRecipes{ true };
+		bool  logRecipes{ false };
+		bool  logMotion{ false };   // how each summon moves, once a second for 15 s after every order
 		std::string gemNameFormat{ "{gem} ({soul})" };
 		std::uint32_t projectionKey{ 0x25 };  // DIK_K
 		float         projectionDuration{ 30.0f };

@@ -1,35 +1,67 @@
-# Soul Collector (`SoulCollector`)
+# Soul Collector
 
-SKSE-плагин для Skyrim SE (`1.5.97`) и AE (`1.6.x`) без `.esp` и Papyrus-скриптов: сохраняет «снимок души» при захвате, именует камень душ и позволяет вызвать призрачную проекцию памяти захваченного существа или NPC.
+An SKSE plugin for Skyrim SE 1.5.97 and AE 1.6.x (one DLL, tested builds: 1.5.97 and 1.6.1170). No ESP, no scripts.
 
-> [!CAUTION]
-> **Текущая сборка v0.1.0 (`7f503da`) содержит подтверждённый критический баг порчи кучи (`C1`)** при создании `RE::ExtraDataList` в мульти-рантайм режиме `CommonLibSSE-NG`, а также ряд высоких и средних дефектов (`C2–C3`, `H1–H6`). Не используйте текущую DLL в постоянном прохождении до внесения исправлений. Подробности и варианты решения — в [отчёте аудита](file:///D:/SKSE_dev/SoulCollector/docs/AUDIT_REPORT.md).
+When you trap a soul, the gem remembers whose it was. The gem gets a name, the soul gets a page in your bestiary, and both can bring it back.
 
-## Статус этапов
+*[По-русски ниже](#по-русски)*
 
-- **Stage 1 (Capture):** снимок характеристик, заклинаний, перков, экипировки и места/времени захвата (`SoulRecipe`).
-- **Stage 2 (SoulStore & Co-save):** именование заполненных камней душ (`ExtraTextDisplayData`) и хранение рецептов в SKSE косейве (`'SCOL'` / `'RCPS'`).
-- **Stage 3 (Memory Projection — прототип):** вызов призрачной копии по клавише `K` (`iHotkey = 37`).
-- **Stage 4 (Spectral Ally — запланировано):** секция `[Ally]` присутствует в конфиге, боевой призыв ещё не реализован.
+## What it does
 
-## Сборка
+- **Named soul gems.** A trapped soul names its gem, for example "Black Soul Gem (Hulda)". Named gems do not stack with others.
+- **Allies.** A named gem calls its soul once, as an ally that fights for you with its own health, skills, spells and gear. The gem shatters at the call; when the ally leaves, it is gone for good.
+  - Press **K** with the gem highlighted in the inventory, or anywhere else for the newest soul you carry.
+  - Or just throw the gem out of the inventory: the ally rises where it lands and replaces the one already with you.
+  - The ally is kept here by a soul link (you share the damage it takes) or by your magicka. You choose in Settings.
+- **Soul Bestiary.** Press **B**. Every kind of creature and every named character you caught, with collections, stats and lore.
+- **Exhibits.** Free ghostly copies from the bestiary. They never fight. Pose them, move and turn them with handles, or let them follow you.
+- **Hall of Souls.** Pin exhibits in place, in your home or anywhere, standing or wandering. They are there when you come back.
 
-Требования: Visual Studio 2022 (`MSVC 14.44`), CMake ≥ 3.23, `vcpkg` (`x64-windows-static`: `spdlog`, `nlohmann-json`), локальный `CommonLibSSE-NG` (`../donors/CommonLibSSE-NG-alandtse`).
+The interface is English by default; Russian is in Settings. All settings are in the bestiary window and in `SKSE/Plugins/SoulCollector.ini`.
+
+## Requirements
+
+SKSE64 and Address Library for SKSE Plugins. Optional: SKSE Menu Framework (adds a menu section and an alternative window), EleriumUI (adds a bestiary tab).
+
+## Good to know
+
+- Summoned souls are never written into the game's save. The plugin keeps them in its own SKSE co-save and brings them back after loading.
+- The original characters are not touched: a summon lives on a record of its own.
+- One change affects other mods' items: renamed items with different names no longer stack. The game would otherwise merge named gems and lose names.
+- Removing the plugin: dismiss everyone and save. Gems keep their names; nothing else stays.
+
+## Building
+
+Visual Studio 2022 (MSVC 14.44), CMake 3.23+, vcpkg (`x64-windows-static`: spdlog, nlohmann-json), CommonLibSSE-NG in `../donors/CommonLibSSE-NG-alandtse`.
 
 ```bat
 build.bat
 ```
 
-Для чистой пересборки:
+`SC_DEPLOY_DIR` (SE) and `SC_DEPLOY_DIR_AE` name the `SKSE\Plugins` folders to copy the result to; `none` means do not copy. `tools\package.ps1` collects a test build, `tools\package.ps1 -Release` makes the archive.
 
-```bat
-build.bat clean
-```
+- [Architecture](docs/ARCHITECTURE.md)
+- [Changelog](docs/CHANGELOG.md)
+- [EleriumUI integration](docs/ELERIUM_INTEGRATION.md)
+- [Third-party licences](licenses/README.md)
 
-Переменные окружения `SC_DEPLOY_DIR` и `SC_DEPLOY_DIR_AE` (значение `none` отключает деплой) управляют копированием `SoulCollector.dll` и стартового `SoulCollector.ini`.
+---
 
-## Документация
+## По-русски
 
-- [AUDIT_REPORT.md](file:///D:/SKSE_dev/SoulCollector/docs/AUDIT_REPORT.md) — полный аудит кода, разбор бага `18.12.2026`, концепции и решений донорских модов
-- [ARCHITECTURE.md](file:///D:/SKSE_dev/SoulCollector/docs/ARCHITECTURE.md) — устройство модулей, событий и сериализации
-- [CHANGELOG.md](file:///D:/SKSE_dev/SoulCollector/docs/CHANGELOG.md) — история изменений
+SKSE-плагин для Skyrim SE 1.5.97 и AE 1.6.x: одна DLL, без ESP и скриптов.
+
+Захваченная душа помнит, чьей она была: камень получает имя, а душа страницу в бестиарии.
+
+- **Именные камни.** Например, «Чёрный камень душ (Хульда)». С другими камнями они не складываются.
+- **Союзники.** Именной камень один раз вызывает союзника с его собственным здоровьем, навыками, заклинаниями и вещами. Камень разбивается при вызове. Когда союзник уходит, это навсегда.
+  - Клавиша **K** на выделенном камне в инвентаре, а вне инвентаря вызывается последняя пойманная душа.
+  - Или просто выбросьте камень: союзник появится там, где он упал, и заменит прежнего.
+  - Союзника держит связь душ (вы делите полученный им урон) или ваша магия, на выбор.
+- **Бестиарий душ.** Клавиша **B**: все пойманные виды и именные персонажи.
+- **Экспонаты.** Бесплатные призрачные копии. Не сражаются; им можно задать позу, переставить их или вести за собой.
+- **Зал душ.** Экспонаты, закреплённые на месте: стоят или бродят и ждут вашего возвращения.
+
+По умолчанию интерфейс английский, русский включается в настройках окна бестиария.
+
+Призванные не попадают в сохранение игры: плагин хранит их в своём файле SKSE и возвращает после загрузки. Перед удалением мода отпустите всех и сохранитесь.

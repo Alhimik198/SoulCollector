@@ -56,7 +56,7 @@ namespace
 				recipe->name, recipe->isNPC ? "NPC" : "creature", recipe->soulLevel,
 				recipe->worn.size(), recipe->spells.size());
 			if (cfg.logRecipes) {
-				logger::info("Recipe: {}", recipe->ToJson().dump());
+				logger::info("Recipe: {}", recipe->ToJson().dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
 			}
 			SoulCollector::Bestiary::Get().Record(*recipe);
 			SoulCollector::SoulStore::Get().OnSoulTrapped(std::move(*recipe));
@@ -254,8 +254,11 @@ namespace
 			SoulCollector::SoulStore::Get().OnGameLoaded();
 			SoulCollector::Summons::Get().OnGameLoaded();
 		}
+		if (a_msg && a_msg->type == SKSE::MessagingInterface::kPreLoadGame) {
+			SoulCollector::Summons::Get().OnPreLoad();
+		}
 		if (a_msg && a_msg->type == SKSE::MessagingInterface::kSaveGame) {
-			SoulCollector::Summons::Get().ClearMemories();  // memories never go into a save; allies and exhibits do
+			SoulCollector::Summons::Get().ClearMemories();  // memories never go into a save; allies and exhibits do, in the co-save
 		}
 		if (a_msg && a_msg->type == SKSE::MessagingInterface::kDataLoaded) {
 			if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {

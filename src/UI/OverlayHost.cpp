@@ -235,7 +235,7 @@ namespace SoulCollector::UI::OverlayHost
 			bool BeginTabItem(const char* a_label) override
 			{
 				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(16, 7));
-				const bool open = ImGui::BeginTabItem(a_label);
+				const bool open = ImGui::BeginTabItem(a_label, nullptr, TakeTab(a_label) ? ImGuiTabItemFlags_SetSelected : 0);
 				ImGui::PopStyleVar();
 				if (open) {
 					ImGui::Spacing();

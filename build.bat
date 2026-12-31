@@ -4,8 +4,8 @@ setlocal
 rem Soul Collector build script. Paths can be overridden from the environment:
 rem   VCPKG_ROOT            vcpkg checkout             (default D:\vcpkg)
 rem   COMMONLIB_SSE_FOLDER  CommonLibSSE-NG checkout   (default ..\donors\CommonLibSSE-NG-alandtse)
-rem   SC_DEPLOY_DIR         SE SKSE\Plugins target     ("none" disables)
-rem   SC_DEPLOY_DIR_AE      AE SKSE\Plugins target     ("none" disables)
+rem   SC_DEPLOY_DIR         SE SKSE\Plugins target     (default none)
+rem   SC_DEPLOY_DIR_AE      AE SKSE\Plugins target     (default none)
 rem   MSVC_TOOLSET          -T toolset spec            (default version=14.44)
 rem Usage: build.bat [clean]
 
@@ -15,9 +15,9 @@ set "BUILD_DIR=%SRC_DIR%\build"
 
 if not defined VCPKG_ROOT set "VCPKG_ROOT=D:\vcpkg"
 if not defined COMMONLIB_SSE_FOLDER set "COMMONLIB_SSE_FOLDER=%SRC_DIR%\..\donors\CommonLibSSE-NG-alandtse"
-if not defined SC_DEPLOY_DIR set "SC_DEPLOY_DIR=X:\LastriumApp\legacy-build-9\modpack\mods\test\SKSE\Plugins"
+if not defined SC_DEPLOY_DIR set "SC_DEPLOY_DIR=none"
 if /I "%SC_DEPLOY_DIR%"=="none" set "SC_DEPLOY_DIR="
-if not defined SC_DEPLOY_DIR_AE set "SC_DEPLOY_DIR_AE=X:\LastriumApp\SKYRIM AEGIS\MO2\mods\SoulCollector\SKSE\Plugins"
+if not defined SC_DEPLOY_DIR_AE set "SC_DEPLOY_DIR_AE=none"
 if /I "%SC_DEPLOY_DIR_AE%"=="none" set "SC_DEPLOY_DIR_AE="
 if not defined MSVC_TOOLSET set "MSVC_TOOLSET=version=14.44"
 

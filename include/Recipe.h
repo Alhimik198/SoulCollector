@@ -11,6 +11,9 @@ namespace SoulCollector
 		[[nodiscard]] bool     Empty() const { return plugin.empty(); }
 		[[nodiscard]] RE::TESForm* Resolve() const;
 		static FormKey         Of(const RE::TESForm* a_form);  // empty for dynamic (FF) forms
+		[[nodiscard]] std::string Str() const;                 // "Plugin.esp|00ABCD", empty when Empty()
+		static FormKey         Parse(std::string_view a_text);
+		bool                   operator==(const FormKey&) const = default;
 	};
 
 	struct ValueEntry
@@ -30,7 +33,11 @@ namespace SoulCollector
 		FormKey       race;
 		bool          isNPC{ false };
 		bool          female{ false };
-		float         scale{ 1.0f };
+		float         scale{ 1.0f };       // as seen in the world: includes the height of the NPC record
+		float         weight{ -1.0f };     // -1: not captured (souls caught before 1.0)
+		FormKey       npcClass;            // class, combat style and voice as the game had rolled them
+		FormKey       combatStyle;
+		FormKey       voice;
 		std::string   raceName;
 		bool          unique{ false };   // unique NPC record (named character)
 		std::string   category;          // bestiary collection: animals, predators, undead, daedra, dragons, dwarven, people, other

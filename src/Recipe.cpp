@@ -120,29 +120,12 @@ namespace SoulCollector
 
 		nlohmann::json KeyJson(const FormKey& a_key)
 		{
-			if (a_key.Empty()) {
-				return nullptr;
-			}
-			return std::format("{}|{:06X}", a_key.plugin, a_key.localID);
+			return a_key.Empty() ? nlohmann::json(nullptr) : nlohmann::json(a_key.Str());
 		}
 
 		FormKey KeyFromJson(const nlohmann::json& a_json)
 		{
-			if (!a_json.is_string()) {
-				return {};
-			}
-			const auto s = a_json.get<std::string>();
-			const auto bar = s.rfind('|');
-			if (bar == std::string::npos) {
-				return {};
-			}
-			FormKey key;
-			key.plugin = s.substr(0, bar);
-			const char* first = s.data() + bar + 1;
-			if (std::from_chars(first, s.data() + s.size(), key.localID, 16).ec != std::errc{}) {
-				return {};
-			}
-			return key;
+			return a_json.is_string() ? FormKey::Parse(a_json.get<std::string>()) : FormKey{};
 		}
 
 		nlohmann::json KeysJson(const std::vector<FormKey>& a_keys)
@@ -183,6 +166,25 @@ namespace SoulCollector
 		return key;
 	}
 
+	std::string FormKey::Str() const
+	{
+		return Empty() ? std::string() : std::format("{}|{:06X}", plugin, localID);
+	}
+
+	FormKey FormKey::Parse(std::string_view a_text)
+	{
+		const auto bar = a_text.rfind('|');
+		if (bar == std::string_view::npos) {
+			return {};
+		}
+		FormKey key;
+		key.plugin = a_text.substr(0, bar);
+		if (std::from_chars(a_text.data() + bar + 1, a_text.data() + a_text.size(), key.localID, 16).ec != std::errc{}) {
+			return {};
+		}
+		return key;
+	}
+
 	RE::TESForm* FormKey::Resolve() const
 	{
 		if (Empty()) {
@@ -216,6 +218,10 @@ namespace SoulCollector
 			if (const auto* face = const_cast<RE::TESNPC*>(liveBase)->GetRootFaceNPC()) {
 				r.faceNPC = FormKey::Of(face);
 			}
+			r.npcClass = FormKey::Of(liveBase->npcClass);
+			r.combatStyle = FormKey::Of(liveBase->combatStyle);
+			r.voice = FormKey::Of(liveBase->voiceType);
+			r.weight = liveBase->weight;
 		}
 		auto* race = a_target->GetRace();
 		r.race = FormKey::Of(race);
@@ -297,6 +303,10 @@ namespace SoulCollector
 		j["group"] = group;
 		j["female"] = female;
 		j["scale"] = scale;
+		j["weight"] = weight;
+		j["class"] = KeyJson(npcClass);
+		j["style"] = KeyJson(combatStyle);
+		j["voice"] = KeyJson(voice);
 		j["worn"] = KeysJson(worn);
 		j["right"] = KeyJson(rightHand);
 		j["left"] = KeyJson(leftHand);
@@ -331,6 +341,10 @@ namespace SoulCollector
 		r.group = a_json.value("group", "");
 		r.female = a_json.value("female", false);
 		r.scale = a_json.value("scale", 1.0f);
+		r.weight = a_json.value("weight", -1.0f);
+		r.npcClass = KeyFromJson(a_json.value("class", nlohmann::json()));
+		r.combatStyle = KeyFromJson(a_json.value("style", nlohmann::json()));
+		r.voice = KeyFromJson(a_json.value("voice", nlohmann::json()));
 		r.worn = KeysFromJson(a_json.value("worn", nlohmann::json()));
 		r.rightHand = KeyFromJson(a_json.value("right", nlohmann::json()));
 		r.leftHand = KeyFromJson(a_json.value("left", nlohmann::json()));

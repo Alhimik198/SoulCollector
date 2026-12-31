@@ -343,7 +343,7 @@ namespace SoulCollector::UI
 				const int next = (a_s.pose + 1) % n;
 				Queue([id, next]() { Summons::Get().SetPose(id, next); });
 			}
-			a_ui.Tooltip(T("Next pose. The exhibit takes it in a couple of seconds and holds it like a statuette."));
+			a_ui.Tooltip(T("Next pose. The exhibit vanishes for a moment and comes back in it, still as a statuette."));
 			a_ui.SameLine();
 		}
 
@@ -656,30 +656,60 @@ namespace SoulCollector::UI
 		return std::format("{} {}  ·  {} {}", entries, T("entries"), shown, T("on display"));
 	}
 
+	namespace
+	{
+		std::atomic<const char*> g_tab{ "bestiary" };
+		std::mutex               g_wantedTabMutex;
+		std::string              g_wantedTab;
+	}
+
+	std::string CurrentTab() { return g_tab.load(); }
+
+	void SelectTab(std::string_view a_tab)
+	{
+		std::lock_guard l(g_wantedTabMutex);
+		g_wantedTab = a_tab;
+	}
+
+	bool TakeTab(const char* a_label)
+	{
+		std::lock_guard l(g_wantedTabMutex);
+		if (g_wantedTab.empty() || !std::string_view(a_label).ends_with("###tab-" + g_wantedTab)) {
+			return false;
+		}
+		g_wantedTab.clear();
+		return true;
+	}
+
 	void DrawBestiary(Ui& a_ui)
 	{
 		auto& s = State();
 		Refresh(s);
 		if (a_ui.BeginTabBar("##soulcollector")) {
 			if (a_ui.BeginTabItem(std::format("{}###tab-bestiary", T("Bestiary")).c_str())) {
+				g_tab = "bestiary";
 				DrawBestiaryTab(a_ui, s);
 				a_ui.EndTabItem();
 			}
 			const auto shown = std::ranges::count_if(Summons::Get().Published(), [](const SummonInfo& x) { return x.kind != SummonKind::kHall; });
 			if (a_ui.BeginTabItem(std::format("{} ({})###tab-display", T("On display"), shown).c_str())) {
+				g_tab = "display";
 				DrawOnDisplayTab(a_ui);
 				a_ui.EndTabItem();
 			}
 			const auto halls = std::ranges::count_if(Summons::Get().Published(), [](const SummonInfo& x) { return x.kind == SummonKind::kHall; });
 			if (a_ui.BeginTabItem(std::format("{} ({})###tab-hall", T("Hall of Souls"), halls).c_str())) {
+				g_tab = "hall";
 				DrawHallTab(a_ui);
 				a_ui.EndTabItem();
 			}
 			if (a_ui.BeginTabItem(std::format("{}###tab-arrange", T("Arrange")).c_str())) {
+				g_tab = "arrange";
 				DrawArrangeTab(a_ui);
 				a_ui.EndTabItem();
 			}
 			if (a_ui.BeginTabItem(std::format("{}###tab-settings", T("Settings")).c_str())) {
+				g_tab = "settings";
 				DrawSettingsTab(a_ui, s);
 				a_ui.EndTabItem();
 			}

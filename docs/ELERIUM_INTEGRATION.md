@@ -1,10 +1,10 @@
 # Brief: Soul Bestiary tab in EleriumUI's inventory
 
-This is a task for the agent working on EleriumUI (D:\SKSE_dev\EleriumUI). Soul Collector (D:\SKSE_dev\SoulCollector) exposes a header-only API. EleriumUI should show the bestiary as an extra tab in its inventory UI, but only when Soul Collector is installed.
+This is a task for the agent working on EleriumUI (`../EleriumUI`). Soul Collector exposes a header-only API. EleriumUI should show the bestiary as an extra tab in its inventory UI, but only when Soul Collector is installed.
 
 ## What to do
 
-1. Copy `D:\SKSE_dev\SoulCollector\include\SoulCollectorAPI.h` into EleriumUI, for example `include/API/SoulCollectorAPI.h`. It has no link dependency.
+1. Copy `include/SoulCollectorAPI.h` into EleriumUI, for example `include/API/SoulCollectorAPI.h`. It has no link dependency.
 2. After `kPostLoad` (or lazily on first inventory open), call `SoulCollectorAPI::Get()`.
    - `nullptr` means Soul Collector is not installed, or it is older than API version 1. In that case show no tab and keep no other trace.
 3. When the API is present, add a "Soul Bestiary" tab to the inventory UI.

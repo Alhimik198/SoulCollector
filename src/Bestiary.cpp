@@ -96,7 +96,7 @@ namespace SoulCollector
 					{ "order", e.order }, { "sample", e.sample.ToJson() } });
 			}
 		}
-		const auto text = j.dump();
+		const auto text = j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 		const auto size = static_cast<std::uint32_t>(text.size());
 		if (!a_intfc->OpenRecord(kRecordType, kRecordVersion) || !a_intfc->WriteRecordData(size) ||
 			!a_intfc->WriteRecordData(text.data(), size)) {

@@ -70,7 +70,7 @@ namespace SoulCollector::UI::MenuFrameworkHost
 			void EndSection() override {}
 			bool BeginTabBar(const char* a_id) override { return ImGui::BeginTabBar(a_id); }
 			void EndTabBar() override { ImGui::EndTabBar(); }
-			bool BeginTabItem(const char* a_label) override { return ImGui::BeginTabItem(a_label); }
+			bool BeginTabItem(const char* a_label) override { return ImGui::BeginTabItem(a_label, nullptr, TakeTab(a_label) ? ImGuiTabItemFlags_SetSelected : 0); }
 			void EndTabItem() override { ImGui::EndTabItem(); }
 			void PushID(int a_id) override { ImGui::PushID(a_id); }
 			void PopID() override { ImGui::PopID(); }

@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "Summons.h"
+#include "SoulBody.h"
 #include "SoulStore.h"
 #include "Config.h"
 #include "Lang.h"
@@ -8,13 +9,21 @@ namespace SoulCollector
 {
 	namespace
 	{
-		constexpr RE::FormID kPlayerFaction = 0x00000DB1;
 		constexpr RE::FormID kLeftHandSlot = 0x00013F43;
 		// Skyrim.esm packages.
 		constexpr RE::FormID kFollowPackage = 0x0010ACD1;          // HowlSummonedWolfFollowPlayer
-		constexpr RE::FormID kStayPackage = 0x0010FB3F;            // DefaultBardStayAtCurrentLocation
+		constexpr RE::FormID kStayPackage = 0x0004D364;            // DefaultStayAtCurrentLocationSkipFallout: no conditions
 		constexpr RE::FormID kSandboxNPCPackage = 0x0010F587;      // DefaultSandboxEditorLocation1024NoConv
 		constexpr RE::FormID kSandboxCreaturePackage = 0x0010F7A5; // EncCreatureSandboxEditorLocation512
+
+		// IDs of sleeping souls. Load order slot FD with these low numbers belongs to no form, and is neither ESL nor created.
+		constexpr RE::FormID kFirstUID = 0xFDF00000;
+		RE::FormID           g_nextUID = kFirstUID;
+
+		constexpr float kHideNew = 0.45f;       // seconds: undressed, without the shader
+		constexpr float kSettleTime = 0.6f;     // a new exhibit falls to the floor under it
+		constexpr float kPoseTime = 1.5f;       // the instant idles need this to blend in
+		constexpr float kLostDistance = 4500.0f;  // a follower left this far behind is brought back
 
 		RE::Actor* ActorOf(const RE::ObjectRefHandle& a_handle)
 		{
@@ -45,65 +54,149 @@ namespace SoulCollector
 		return s;
 	}
 
+	namespace
+	{
+		void Freeze(RE::Actor* a_actor, bool a_on);
+		void LetGo(RE::Actor* a_actor);
+	}
+
 	// ---- creating ------------------------------------------------------------------------------------
 
-	RE::Actor* Summons::Place(const SoulRecipe& a_recipe, float a_angleOffset, float a_distance, float a_maxScale, bool a_persist)
+	Summons::Slot Summons::NewSlot(const SoulRecipe& a_recipe, SummonKind a_kind, Behavior a_behavior) const
+	{
+		Slot s;
+		s.uid = g_nextUID++;
+		s.recipe = a_recipe;
+		s.kind = a_kind;
+		s.behavior = a_behavior;
+		return s;
+	}
+
+	RE::Actor* Summons::Spawn(Slot& a_slot, const RE::NiPoint3& a_pos, float a_yaw)
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (!player || !player->GetParentCell()) {
+		auto* cell = player ? player->GetParentCell() : nullptr;
+		auto* data = RE::TESDataHandler::GetSingleton();
+		if (!cell || !data) {
 			return nullptr;
 		}
-		// The face NPC carries the face that was rolled for generated NPCs; fall back to the base record.
-		auto* npc = a_recipe.faceNPC.Resolve() ? a_recipe.faceNPC.Resolve()->As<RE::TESNPC>() : nullptr;
+		const auto& r = a_slot.recipe;
+		auto*       npc = a_slot.body ? RE::TESForm::LookupByID<RE::TESNPC>(a_slot.body) : SoulBody::Acquire(r);
 		if (!npc) {
-			npc = a_recipe.base.Resolve() ? a_recipe.base.Resolve()->As<RE::TESNPC>() : nullptr;
-		}
-		if (!npc) {
-			logger::warn("Summon of '{}': base record {}|{:06X} is not loaded", a_recipe.name, a_recipe.base.plugin, a_recipe.base.localID);
-			Notify(Lang::T("This soul's form is lost (its mod is not loaded)."));
+			logger::warn("Summon of '{}': base record {} is not loaded", r.name, r.base.Str());
 			return nullptr;
 		}
-		auto placed = player->PlaceObjectAtMe(npc, a_persist);
-		auto* actor = placed ? placed->As<RE::Actor>() : nullptr;
+		a_slot.body = npc->GetFormID();
+		a_slot.package = 0;
+		// The record gets its package before the actor exists, so the actor never picks another one.
+		SoulBody::SetPackage(npc, a_slot.behavior == Behavior::kFollow ? kFollowPackage : kStayPackage);
+		const auto handle = data->CreateReferenceAtLocation(npc, a_pos, { 0.0f, 0.0f, a_yaw }, cell, player->GetWorldspace(),
+			nullptr, nullptr, RE::ObjectRefHandle(), false, true);
+		auto* actor = ActorOf(handle);
 		if (!actor) {
-			logger::warn("Summon of '{}': could not place the copy", a_recipe.name);
+			logger::warn("Summon of '{}': could not place the copy", r.name);
 			return nullptr;
 		}
-		// Around the player, facing them.
-		const float yaw = player->data.angle.z + a_angleOffset;
-		RE::NiPoint3 pos = player->GetPosition();
-		pos.x += std::sin(yaw) * a_distance;
-		pos.y += std::cos(yaw) * a_distance;
-		actor->SetPosition(pos, true);
-		actor->data.angle.z = yaw + std::numbers::pi_v<float>;
-		if (a_recipe.scale > 0.0f) {
-			actor->GetReferenceRuntimeData().refScale = static_cast<std::uint16_t>(std::clamp(a_recipe.scale, 0.1f, a_maxScale) * 100.0f);
+		SoulBody::MakeTemporary(actor);
+		if (r.scale > 0.0f) {
+			// The captured scale includes the height of the record, which the copy has too.
+			const float height = npc->height > 0.01f ? npc->height : 1.0f;
+			const float limit = a_slot.kind == SummonKind::kAlly ? Config::Get().maxAllyScale : 10.0f;
+			actor->GetReferenceRuntimeData().refScale =
+				static_cast<std::uint16_t>(std::lround(std::clamp(r.scale, 0.1f, limit) / height * 100.0f));
 		}
 		actor->SetActivationBlocked(true);  // no talking, no looting
+		a_slot.handle = handle;
+		a_slot.age = a_slot.away = a_slot.deadFor = 0.0f;
+		a_slot.dressed = a_slot.shaded = a_slot.loaded = false;
+		a_slot.hidden = true;
+		a_slot.lastHealth = -1.0f;
+		Setup(actor, a_slot);
+		Apply(actor, a_slot);
 		return actor;
 	}
 
-	void Summons::Neutralize(RE::Actor* a_actor)
+	RE::Actor* Summons::SpawnNearPlayer(Slot& a_slot)
 	{
-		// Drop the original allegiances (bandits, wolves...), side with the player.
-		std::vector<RE::TESFaction*> factions;
-		a_actor->VisitFactions([&](RE::TESFaction* a_faction, std::int8_t) {
-			if (a_faction) {
-				factions.push_back(a_faction);
-			}
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player) {
+			return nullptr;
+		}
+		const auto& cfg = Config::Get();
+		float       angle = 0.0f;
+		float       distance = cfg.projectionDistance;
+		if (a_slot.kind == SummonKind::kExhibit) {
+			// Rings of eight around the player, first one in front; each next ring wider and turned half a step.
+			const int   index = std::max(a_slot.ring, 0);
+			const int   ring = index / 8;
+			const float step = std::numbers::pi_v<float> / 4.0f;
+			angle = step * static_cast<float>(index % 8) + (ring % 2 ? step * 0.5f : 0.0f);
+			distance = cfg.exhibitRadius * (1.0f + 0.6f * static_cast<float>(ring));
+		}
+		const float yaw = player->data.angle.z + angle;
+		auto        pos = player->GetPosition();
+		pos.x += std::sin(yaw) * distance;
+		pos.y += std::cos(yaw) * distance;
+		a_slot.settle = true;
+		return Spawn(a_slot, pos, yaw + std::numbers::pi_v<float>);
+	}
+
+	void Summons::SetHome(Slot& a_slot, RE::Actor* a_actor)
+	{
+		auto* cell = a_actor->GetParentCell();
+		if (!cell) {
+			return;
+		}
+		a_slot.hasHome = true;
+		a_slot.home = a_actor->GetPosition();
+		a_slot.homeYaw = a_actor->data.angle.z;
+		a_slot.homeCell = cell->IsInteriorCell() ? FormKey::Of(cell) : FormKey{};
+		a_slot.homeWorld = cell->IsInteriorCell() ? FormKey{} : FormKey::Of(a_actor->GetWorldspace());
+	}
+
+	bool Summons::HomeLoaded(const Slot& a_slot)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* cell = player ? player->GetParentCell() : nullptr;
+		if (!cell) {
 			return false;
-		});
-		for (auto* f : factions) {
-			a_actor->RemoveFromFaction(f);
 		}
-		if (auto* playerFaction = RE::TESForm::LookupByID<RE::TESFaction>(kPlayerFaction)) {
-			a_actor->AddToFaction(playerFaction, 0);
+		if (cell->IsInteriorCell()) {
+			return !a_slot.homeCell.Empty() && a_slot.homeCell.Resolve() == cell;
 		}
+		if (a_slot.homeWorld.Empty() || a_slot.homeWorld.Resolve() != player->GetWorldspace()) {
+			return false;
+		}
+		auto* tes = RE::TES::GetSingleton();
+		auto* there = tes ? tes->GetCell(a_slot.home) : nullptr;
+		return there && there->IsAttached();
+	}
+
+	void Summons::Sleep(Slot& a_slot)
+	{
+		if (auto ref = a_slot.handle.get()) {
+			Freeze(ref->As<RE::Actor>(), false);
+			ref->Disable();
+			ref->SetDelete(true);
+		}
+		a_slot.handle.reset();
+		a_slot.poseStage = 0;
+	}
+
+	bool Summons::Wake(Slot& a_slot)
+	{
+		if (a_slot.Stays() && a_slot.hasHome) {
+			if (!HomeLoaded(a_slot)) {
+				return false;
+			}
+			a_slot.settle = false;
+			return Spawn(a_slot, a_slot.home, a_slot.homeYaw) != nullptr;
+		}
+		return SpawnNearPlayer(a_slot) != nullptr;
 	}
 
 	void Summons::Setup(RE::Actor* a_actor, Slot& a_slot)
 	{
-		Neutralize(a_actor);
 		auto* av = a_actor->AsActorValueOwner();
 		if (a_slot.kind == SummonKind::kAlly) {
 			const auto& cfg = Config::Get();
@@ -125,6 +218,12 @@ namespace SoulCollector
 					a_actor->AddSpell(form->As<RE::SpellItem>());
 				}
 			}
+			if (a_slot.health > 0.0f) {
+				// Wounds it had before it fell asleep or the game was saved.
+				if (const float wound = av->GetActorValue(RE::ActorValue::kHealth) - a_slot.health; wound > 0.5f) {
+					av->DamageActorValue(RE::ActorValue::kHealth, wound);
+				}
+			}
 			return;
 		}
 		// Exhibits, hall pieces and memories: ghosts that never fight and cannot be hurt, looted or re-trapped.
@@ -138,27 +237,42 @@ namespace SoulCollector
 		}
 	}
 
-	void Summons::UsePackage(RE::Actor* a_actor, RE::FormID a_package)
+	void Summons::UsePackage(RE::Actor* a_actor, Slot& a_slot, RE::FormID a_package)
 	{
-		if (auto* pkg = RE::TESForm::LookupByID<RE::TESPackage>(a_package)) {
-			a_actor->PutCreatedPackage(pkg, true, false, false);
+		// It is the record's own and only package, so nothing can push it out.
+		SoulBody::SetPackage(a_actor->GetActorBase(), a_package);
+		if (a_slot.package != a_package) {
+			a_slot.package = a_package;
+			if (a_actor->GetActorRuntimeData().currentProcess) {
+				a_actor->EvaluatePackage(true, false);
+			}
 		}
 	}
 
-	void Summons::Follow(RE::Actor* a_actor, bool a_force)
+	void Summons::Hide(RE::Actor* a_actor, Slot& a_slot, bool a_hide)
 	{
-		// The engine runs the package as its own copy, so "is it current" cannot be told by pointer, and
-		// re-applying it restarts the AI (twitching). Put once; again only when the actor fell far behind.
-		if (a_actor->IsInCombat()) {
+		if (!a_hide && !a_slot.hidden) {
 			return;
 		}
-		if (!a_force) {
-			auto* player = RE::PlayerCharacter::GetSingleton();
-			if (!player || a_actor->GetPosition().GetDistance(player->GetPosition()) < 1200.0f) {
-				return;
+		a_slot.hidden = a_hide;
+		if (auto* root = a_actor->Get3D()) {
+			root->SetAppCulled(a_hide);
+		}
+	}
+
+	void Summons::Hold(RE::Actor* a_actor, Slot& a_slot)
+	{
+		// While it settles gravity still works; after that nothing may move it: neither physics nor someone walking by.
+		const bool settling = a_slot.settle;
+		if (auto* controller = a_actor->GetCharController()) {
+			controller->flags.set(RE::CHARACTER_FLAGS::kNoCharacterCollisions);
+			if (!settling) {
+				controller->flags.set(RE::CHARACTER_FLAGS::kNoSim);
 			}
 		}
-		UsePackage(a_actor, kFollowPackage);
+		if (!settling && a_slot.hasHome && a_actor->GetPosition().GetDistance(a_slot.home) > 0.05f) {
+			a_actor->SetPosition(a_slot.home, true);
+		}
 	}
 
 	namespace
@@ -171,7 +285,17 @@ namespace SoulCollector
 		void Freeze(RE::Actor* a_actor, bool a_on)
 		{
 			std::unique_lock l{ g_frozenLock };
+			if (!a_actor) {
+				return;
+			}
 			a_on ? (void)g_frozen.insert(a_actor->GetFormID()) : (void)g_frozen.erase(a_actor->GetFormID());
+		}
+
+		void LetGo(RE::Actor* a_actor)
+		{
+			if (auto* controller = a_actor->GetCharController()) {
+				controller->flags.reset(RE::CHARACTER_FLAGS::kNoSim, RE::CHARACTER_FLAGS::kNoCharacterCollisions);
+			}
 		}
 
 		bool IsFrozen(RE::FormID a_id)
@@ -200,10 +324,13 @@ namespace SoulCollector
 	void Summons::Apply(RE::Actor* a_actor, Slot& a_slot)
 	{
 		a_slot.poseStage = 0;
-		a_slot.reportFor = 15.0f;
+		a_slot.reportFor = Config::Get().logMotion ? 15.0f : 0.0f;
 		a_slot.reportWindow = 0.0f;
 		a_slot.lastPos = a_actor->GetPosition();
 		Freeze(a_actor, false);
+		if (!a_slot.Pinned()) {
+			LetGo(a_actor);
+		}
 		if (a_actor->AsActorState()->GetLifeState() == RE::ACTOR_LIFE_STATE::kRestrained) {
 			a_actor->SetLifeState(RE::ACTOR_LIFE_STATE::kAlive);
 		}
@@ -214,32 +341,39 @@ namespace SoulCollector
 		}
 		if (a_slot.kind == SummonKind::kAlly) {
 			a_actor->AsActorValueOwner()->SetBaseActorValue(RE::ActorValue::kAggression, a_slot.aggressive ? 1.0f : 0.0f);
-			a_actor->EnableAI(true);
-			if (a_slot.behavior == Behavior::kWait) {
-				// Rooted to the spot (no package that walks it off); Tick lets it loose while it fights.
-				a_actor->SetLifeState(RE::ACTOR_LIFE_STATE::kRestrained);
-				a_actor->StopMoving(1.0f);
-			} else {
-				Follow(a_actor, true);
-			}
-			return;
 		}
+		a_actor->EnableAI(true);
 		switch (a_slot.behavior) {
 		case Behavior::kFollow:
-			a_actor->EnableAI(true);
-			a_actor->EvaluatePackage(true, false);
-			Follow(a_actor, true);
+			a_slot.hasHome = false;
+			UsePackage(a_actor, a_slot, kFollowPackage);
 			break;
 		case Behavior::kWander:
-			a_actor->EnableAI(true);
-			UsePackage(a_actor, a_slot.recipe.isNPC ? kSandboxNPCPackage : kSandboxCreaturePackage);
+			if (!a_slot.hasHome) {
+				SetHome(a_slot, a_actor);
+			}
+			// The sandbox package keeps to the actor's starting position.
+			a_actor->extraList.SetStartingPosition(a_actor, a_slot.home, { 0.0f, 0.0f, a_slot.homeYaw }, a_actor->GetCurrentLocation());
+			UsePackage(a_actor, a_slot, a_slot.recipe.isNPC ? kSandboxNPCPackage : kSandboxCreaturePackage);
+			break;
+		case Behavior::kWait:
+			if (!a_slot.hasHome) {
+				SetHome(a_slot, a_actor);
+			}
+			UsePackage(a_actor, a_slot, kStayPackage);
+			// Rooted to the spot; Tick lets it loose while it fights.
+			a_actor->SetLifeState(RE::ACTOR_LIFE_STATE::kRestrained);
+			a_actor->StopMoving(1.0f);
 			break;
 		default:
 			// Pinned to the spot (restrained: it animates but cannot take a step), with the AI running, because an actor
-			// with its AI off doesn't animate at all. Tick sends the pose to the animation graph, lets it settle, then
-			// freezes the skeleton and turns the AI off: a statuette.
+			// with its AI off doesn't animate at all. TickPose sends the pose to the animation graph, lets it settle, then
+			// freezes the skeleton and turns the AI off: a statuette. The player sees none of it.
+			if (!a_slot.hasHome) {
+				SetHome(a_slot, a_actor);
+			}
+			UsePackage(a_actor, a_slot, kStayPackage);
 			a_actor->SetLifeState(RE::ACTOR_LIFE_STATE::kRestrained);
-			a_actor->EnableAI(true);
 			a_actor->StopMoving(1.0f);
 			a_slot.poseStage = 1;
 			a_slot.poseTimer = 0.0f;
@@ -414,53 +548,44 @@ namespace SoulCollector
 		if (ally) {
 			// One call per soul, even if its gem somehow survived the first.
 			if (std::ranges::any_of(slots_, [&](const Slot& s) {
-					return s.kind == SummonKind::kAlly && s.handle && s.recipe.name == a_recipe.name &&
+					return s.kind == SummonKind::kAlly && !s.gone && s.recipe.name == a_recipe.name &&
 				           s.recipe.trappedFormID == a_recipe.trappedFormID && s.recipe.gameDaysPassed == a_recipe.gameDaysPassed;
 				})) {
 				Notify(std::format("{}: {}", a_recipe.name, Lang::T("already answers your call.")));
 				return;
 			}
 		} else {
-			// One memory at a time: a new one replaces the old.
-			for (auto& s : slots_) {
-				if (s.kind == SummonKind::kMemory) {
-					Remove(s);
-				}
-			}
-			std::erase_if(slots_, [](const Slot& s) { return !s.handle; });
+			ClearMemories();  // one memory at a time: a new one replaces the old
 		}
-		auto* actor = Place(a_recipe, 0.0f, cfg.projectionDistance, ally ? cfg.maxAllyScale : 10.0f, false);
-		if (!actor) {
-			return;
-		}
-		if (a_thrown) {
+		auto slot = NewSlot(a_recipe, ally ? SummonKind::kAlly : SummonKind::kMemory, ally ? Behavior::kFollow : Behavior::kStand);
+		RE::Actor* actor = nullptr;
+		if (auto* player = RE::PlayerCharacter::GetSingleton(); a_thrown && player) {
 			// It rises where the gem fell, unless that is underfoot or out of reach (rolled off a cliff).
-			auto*       player = RE::PlayerCharacter::GetSingleton();
 			const auto  pos = a_thrown->GetPosition();
 			const auto  to = player->GetPosition() - pos;
 			const float flat = std::hypot(to.x, to.y);
 			if (flat > 70.0f && flat < 600.0f && std::abs(to.z) < 200.0f) {
-				actor->SetPosition(pos, true);
-				actor->data.angle.z = std::atan2(to.x, to.y);
+				actor = Spawn(slot, pos, std::atan2(to.x, to.y));
 			}
-			if (ally) {
+		}
+		if (!actor) {
+			actor = SpawnNearPlayer(slot);
+		}
+		if (!actor) {
+			SoulBody::Release(slot.recipe, slot.body);
+			Notify(Lang::T("This soul's form is lost (its mod is not loaded)."));
+			return;
+		}
+		if (ally) {
+			if (a_thrown) {
 				// A thrown gem replaces the ally that is already out.
 				for (auto& s : slots_) {
 					if (s.kind == SummonKind::kAlly) {
 						Remove(s);
 					}
 				}
-				std::erase_if(slots_, [](const Slot& s) { return !s.handle; });
+				EraseGone();
 			}
-		}
-		Slot slot;
-		slot.handle = actor->CreateRefHandle();
-		slot.recipe = a_recipe;
-		slot.kind = ally ? SummonKind::kAlly : SummonKind::kMemory;
-		slot.behavior = ally ? Behavior::kFollow : Behavior::kStand;
-		Setup(actor, slot);
-		Apply(actor, slot);
-		if (ally) {
 			// The gem shatters the moment it calls: nothing left to sell, drop or lose while the ally is out.
 			SKSE::GetTaskInterface()->AddTask([recipe = a_recipe, thrown = a_thrown ? a_thrown->CreateRefHandle() : RE::ObjectRefHandle{}]() {
 				SoulStore::Get().DestroyGemOf(recipe, thrown);
@@ -475,7 +600,7 @@ namespace SoulCollector
 	int Summons::FreeExhibitIndex() const
 	{
 		for (int i = 0;; ++i) {
-			if (std::ranges::none_of(slots_, [&](const Slot& s) { return s.kind == SummonKind::kExhibit && s.ring == i; })) {
+			if (std::ranges::none_of(slots_, [&](const Slot& s) { return s.kind == SummonKind::kExhibit && !s.gone && s.ring == i; })) {
 				return i;
 			}
 		}
@@ -484,7 +609,7 @@ namespace SoulCollector
 	bool Summons::HasExhibit(const std::string& a_name, bool a_hall) const
 	{
 		const auto kind = a_hall ? SummonKind::kHall : SummonKind::kExhibit;
-		return std::ranges::any_of(slots_, [&](const Slot& s) { return s.kind == kind && s.recipe.name == a_name && s.handle; });
+		return std::ranges::any_of(slots_, [&](const Slot& s) { return s.kind == kind && !s.gone && s.recipe.name == a_name; });
 	}
 
 	bool Summons::SummonExhibit(const SoulRecipe& a_recipe)
@@ -499,22 +624,13 @@ namespace SoulCollector
 			Notify(Lang::T("Exhibit limit reached."));
 			return false;
 		}
-		// Rings of eight around the player, first one in front; each next ring wider and turned half a step.
-		const int   index = FreeExhibitIndex();
-		const int   ring = index / 8;
-		const float step = std::numbers::pi_v<float> / 4.0f;
-		const float angle = step * static_cast<float>(index % 8) + (ring % 2 ? step * 0.5f : 0.0f);
-		auto* actor = Place(a_recipe, angle, cfg.exhibitRadius * (1.0f + 0.6f * static_cast<float>(ring)), 10.0f, true);
-		if (!actor) {
+		auto slot = NewSlot(a_recipe, SummonKind::kExhibit, Behavior::kStand);
+		slot.ring = FreeExhibitIndex();
+		if (!SpawnNearPlayer(slot)) {
+			SoulBody::Release(slot.recipe, slot.body);
+			Notify(Lang::T("This soul's form is lost (its mod is not loaded)."));
 			return false;
 		}
-		Slot slot;
-		slot.handle = actor->CreateRefHandle();
-		slot.recipe = a_recipe;
-		slot.kind = SummonKind::kExhibit;
-		slot.ring = index;
-		Setup(actor, slot);
-		Apply(actor, slot);
 		slots_.push_back(std::move(slot));
 		logger::info("Exhibit of '{}' summoned ({}/{})", a_recipe.name, count + 1, cfg.maxExhibits);
 		return true;
@@ -523,6 +639,12 @@ namespace SoulCollector
 	Summons::Slot* Summons::Find(RE::FormID a_id)
 	{
 		for (auto& s : slots_) {
+			if (s.gone) {
+				continue;
+			}
+			if (s.uid == a_id) {
+				return &s;
+			}
 			if (auto* actor = ActorOf(s.handle); actor && actor->GetFormID() == a_id) {
 				return &s;
 			}
@@ -533,12 +655,18 @@ namespace SoulCollector
 	void Summons::SetBehavior(RE::FormID a_id, Behavior a_behavior)
 	{
 		auto* s = Find(a_id);
-		auto* actor = s ? ActorOf(s->handle) : nullptr;
-		if (!actor) {
+		if (!s || s->kind == SummonKind::kMemory) {
 			return;
 		}
+		auto* actor = ActorOf(s->handle);
+		if (actor) {
+			s->hasHome = false;  // it stays, waits or wanders where it stands now
+			s->settle = a_behavior == Behavior::kStand;
+		}
 		s->behavior = a_behavior;
-		Apply(actor, *s);
+		if (actor) {
+			Apply(actor, *s);
+		}
 		const char* text = a_behavior == Behavior::kFollow ? "Following you" : a_behavior == Behavior::kWander ? "Wandering" :
 		                   a_behavior == Behavior::kWait   ? "Waiting"       : "Standing still";
 		Notify(std::format("{}: {}", s->recipe.name, Lang::T(text)));
@@ -547,24 +675,31 @@ namespace SoulCollector
 	void Summons::SetPose(RE::FormID a_id, int a_pose)
 	{
 		auto* s = Find(a_id);
-		auto* actor = s ? ActorOf(s->handle) : nullptr;
-		if (!actor || a_pose < 0 || a_pose >= static_cast<int>(kPoses.size())) {
+		if (!s || s->kind == SummonKind::kAlly || s->kind == SummonKind::kMemory || a_pose < 0 || a_pose >= static_cast<int>(kPoses.size())) {
 			return;
+		}
+		auto* actor = ActorOf(s->handle);
+		if (actor && !s->Pinned()) {
+			s->hasHome = false;
+			s->settle = true;
 		}
 		s->pose = a_pose;
 		s->behavior = Behavior::kStand;
-		Apply(actor, *s);
+		if (actor) {
+			Apply(actor, *s);
+		}
 	}
 
 	void Summons::SetAggressive(RE::FormID a_id, bool a_aggressive)
 	{
 		auto* s = Find(a_id);
-		auto* actor = s ? ActorOf(s->handle) : nullptr;
-		if (!actor || s->kind != SummonKind::kAlly) {
+		if (!s || s->kind != SummonKind::kAlly) {
 			return;
 		}
 		s->aggressive = a_aggressive;
-		Apply(actor, *s);
+		if (auto* actor = ActorOf(s->handle)) {
+			Apply(actor, *s);
+		}
 		Notify(std::format("{}: {}", s->recipe.name, Lang::T(a_aggressive ? "Aggressive" : "Defensive")));
 	}
 
@@ -575,10 +710,14 @@ namespace SoulCollector
 		if (!actor || (s->kind != SummonKind::kExhibit && s->kind != SummonKind::kHall)) {
 			return;
 		}
+		s->settle = false;  // exactly where the player puts it, in the air too
 		actor->SetPosition(a_pos, true);
 		actor->SetAngle(RE::NiPoint3{ 0.0f, 0.0f, a_yaw });
+		SetHome(*s, actor);
+		s->home = a_pos;
+		s->homeYaw = a_yaw;
 		if (a_commit) {
-			if (s->kind == SummonKind::kHall) {
+			if (s->behavior == Behavior::kWander) {
 				actor->extraList.SetStartingPosition(actor, a_pos, actor->data.angle, actor->GetCurrentLocation());
 			}
 			if (s->behavior == Behavior::kFollow) {
@@ -618,14 +757,15 @@ namespace SoulCollector
 			return;
 		}
 		// The spot it stands on becomes its home: wandering stays around it.
-		actor->extraList.SetStartingPosition(actor, actor->GetPosition(), actor->data.angle, actor->GetCurrentLocation());
 		s->kind = SummonKind::kHall;
 		s->ring = -1;
 		s->place = PlaceName(actor);
 		if (s->behavior == Behavior::kFollow) {
 			s->behavior = Behavior::kStand;
+			s->hasHome = false;
+			s->settle = true;
+			Apply(actor, *s);
 		}
-		Apply(actor, *s);
 		Notify(std::format("{}: {} ({})", s->recipe.name, Lang::T("now stays here in the Hall of Souls"), s->place));
 	}
 
@@ -654,18 +794,21 @@ namespace SoulCollector
 
 	void Summons::Remove(Slot& a_slot)
 	{
+		if (a_slot.gone) {
+			return;
+		}
 		if (a_slot.kind == SummonKind::kAlly) {
 			Shatter(a_slot, "left", "leaves. Its soul is gone.");  // a gem gives one call
 		}
-		if (auto ref = a_slot.handle.get()) {
-			std::unique_lock l{ g_frozenLock };
-			g_frozen.erase(ref->GetFormID());
-		}
-		if (auto ref = a_slot.handle.get()) {
-			ref->Disable();
-			ref->SetDelete(true);
-		}
-		a_slot.handle.reset();
+		Sleep(a_slot);
+		SoulBody::Release(a_slot.recipe, a_slot.body);
+		a_slot.body = 0;
+		a_slot.gone = true;
+	}
+
+	void Summons::EraseGone()
+	{
+		std::erase_if(slots_, [](const Slot& s) { return s.gone; });
 	}
 
 	void Summons::Dismiss(RE::FormID a_id)
@@ -673,7 +816,7 @@ namespace SoulCollector
 		if (auto* s = Find(a_id)) {
 			Remove(*s);
 		}
-		std::erase_if(slots_, [](const Slot& s) { return !s.handle; });
+		EraseGone();
 	}
 
 	void Summons::DismissAll()
@@ -683,7 +826,7 @@ namespace SoulCollector
 				Remove(s);
 			}
 		}
-		std::erase_if(slots_, [](const Slot& s) { return !s.handle; });
+		EraseGone();
 	}
 
 	void Summons::ClearMemories()
@@ -693,7 +836,7 @@ namespace SoulCollector
 				Remove(s);
 			}
 		}
-		std::erase_if(slots_, [](const Slot& s) { return !s.handle; });
+		EraseGone();
 	}
 
 	// ---- per frame ---------------------------------------------------------------------------------
@@ -707,20 +850,89 @@ namespace SoulCollector
 		return a_slot.kind == SummonKind::kMemory ? cfg.projectionDuration : -1.0f;
 	}
 
+	void Summons::TickPose(RE::Actor* a_actor, Slot& a_slot, float a_delta)
+	{
+		if (a_slot.poseStage == 0) {
+			return;
+		}
+		a_slot.poseTimer += a_delta;
+		if (a_slot.poseStage == 1 && a_slot.poseTimer >= (a_slot.settle ? kSettleTime : 0.2f)) {
+			if (a_slot.settle) {
+				// Only the height is taken from the fall: whatever pushed it sideways meanwhile does not count.
+				a_slot.home.z = a_actor->GetPosition().z;
+				a_slot.settle = false;
+			}
+			a_actor->NotifyAnimationGraph("IdleForceDefaultState");  // out of whatever it was doing
+			a_slot.poseStage = 2;
+			a_slot.poseTimer = 0.0f;
+		} else if (a_slot.poseStage == 2 && a_slot.poseTimer >= 0.4f) {
+			const auto& pose = kPoses[static_cast<std::size_t>(a_slot.pose)];
+			auto*       idle = a_slot.pose > 0 && a_slot.recipe.isNPC ? RE::TESForm::LookupByID<RE::TESIdleForm>(pose.idle) : nullptr;
+			if (idle && !idle->animEventName.empty()) {
+				const bool ok = a_actor->NotifyAnimationGraph(idle->animEventName);
+				logger::info("'{}' takes pose {} ({}): {}", a_slot.recipe.name, pose.name, idle->animEventName.c_str(),
+					ok ? "playing" : "REFUSED by the graph");
+				if (!ok) {
+					if (auto* process = a_actor->GetActorRuntimeData().currentProcess) {
+						process->PlayIdle(a_actor, idle, nullptr);  // second chance through the idle system
+					}
+				}
+			}
+			a_slot.poseStage = 3;
+			a_slot.poseTimer = 0.0f;
+		} else if (a_slot.poseStage == 3 && a_slot.poseTimer >= (a_slot.pose > 0 ? kPoseTime : 0.3f)) {
+			Freeze(a_actor, true);  // hold it like a statuette
+			a_actor->EnableAI(false);
+			a_slot.poseStage = 0;
+		}
+	}
+
 	void Summons::Tick(float a_delta)
 	{
 		TickThrown(a_delta);
 		const auto& cfg = Config::Get();
+		auto*       player = RE::PlayerCharacter::GetSingleton();
+		if (!player || !player->GetParentCell()) {
+			return;
+		}
+		// Sleepers are looked at five times a second and wake one at a time, so a full hall does not stall a frame.
+		bool mayWake = false;
+		if ((wakeTimer_ += a_delta) >= 0.2f) {
+			wakeTimer_ = 0.0f;
+			mayWake = player->Is3DLoaded();
+		}
 		for (auto& s : slots_) {
-			auto* actor = ActorOf(s.handle);
-			if (!actor) {
-				s.handle.reset();
+			if (s.gone) {
 				continue;
 			}
 			s.elapsed += a_delta;
-			const bool has3D = actor->Get3D() != nullptr;
-			if (!has3D) {
-				s.loaded = false;  // hall pieces in cells the player left
+			if (const float limit = Limit(s); limit > 0.0f && s.elapsed >= limit) {
+				Remove(s);
+				continue;
+			}
+			auto* actor = ActorOf(s.handle);
+			if (!actor || actor->IsDeleted()) {
+				if (s.deadFor > 0.0f) {
+					Remove(s);  // it had fallen
+					continue;
+				}
+				Freeze(actor, false);
+				s.handle.reset();
+				if (mayWake && Wake(s)) {
+					mayWake = false;
+					logger::info("'{}' is back ({:08X})", s.recipe.name, ActorOf(s.handle)->GetFormID());
+				}
+				continue;
+			}
+			s.age += a_delta;
+			if (!actor->Get3D()) {
+				// Still loading, or the player left it behind.
+				s.loaded = false;
+				s.away += a_delta;
+				if (s.away >= (s.Stays() && HomeLoaded(s) ? 10.0f : 2.0f)) {
+					logger::info("'{}' was left behind", s.recipe.name);
+					Sleep(s);
+				}
 				continue;
 			}
 			if (IsFrozen(actor->GetFormID())) {
@@ -730,14 +942,14 @@ namespace SoulCollector
 			}
 			Report(actor, s, a_delta);
 			if (!s.loaded) {
-				// 3D (re)loaded: shaders and temporary packages do not survive that.
+				// 3D (re)loaded: shaders and life state do not survive that.
 				s.loaded = true;
 				s.shaded = false;
-				if (s.elapsed > 0.5f) {
+				if (s.age > 0.5f) {
 					Apply(actor, s);
 				}
 			}
-			if (s.elapsed >= 0.3f) {
+			if (s.age >= 0.3f) {
 				if (!s.dressed) {
 					s.dressed = true;
 					Dress(actor, s.recipe);
@@ -750,35 +962,14 @@ namespace SoulCollector
 					}
 				}
 			}
-			if (s.poseStage > 0) {
-				s.poseTimer += a_delta;
-				if (s.poseStage == 1 && s.poseTimer >= 0.3f) {
-					actor->NotifyAnimationGraph("IdleForceDefaultState");  // out of whatever it was doing
-					s.poseStage = 2;
-					s.poseTimer = 0.0f;
-				} else if (s.poseStage == 2 && s.poseTimer >= 0.4f) {
-					auto* idle = s.pose > 0 && s.recipe.isNPC ?
-					                 RE::TESForm::LookupByID<RE::TESIdleForm>(kPoses[static_cast<std::size_t>(s.pose)].idle) :
-					                 nullptr;
-					if (idle && !idle->animEventName.empty()) {
-						const bool ok = actor->NotifyAnimationGraph(idle->animEventName);
-						logger::info("'{}' takes pose {} ({}): {}", s.recipe.name, kPoses[static_cast<std::size_t>(s.pose)].name,
-							idle->animEventName.c_str(), ok ? "playing" : "REFUSED by the graph");
-						if (!ok) {
-							auto* process = actor->GetActorRuntimeData().currentProcess;
-							if (process) {
-								process->PlayIdle(actor, idle, nullptr);  // second chance through the idle system
-							}
-						}
-					}
-					s.poseStage = 3;
-					s.poseTimer = 0.0f;
-				} else if (s.poseStage == 3 && s.poseTimer >= (s.pose > 0 ? 2.5f : 0.3f)) {
-					Freeze(actor, true);  // hold it like a statuette
-					actor->EnableAI(false);
-					s.poseStage = 0;
-				}
+			if (s.Stays() && !s.hasHome) {
+				SetHome(s, actor);  // it had no cell yet when it was placed
 			}
+			if (s.Pinned()) {
+				Hold(actor, s);
+				TickPose(actor, s, a_delta);
+			}
+			Hide(actor, s, s.age < kHideNew || s.poseStage > 0);
 			if (actor->IsDead()) {
 				// Fade away instead of leaving a corpse to loot.
 				if (s.deadFor == 0.0f && s.kind == SummonKind::kAlly) {
@@ -790,11 +981,14 @@ namespace SoulCollector
 				}
 				continue;
 			}
-			if (s.kind == SummonKind::kAlly && !Upkeep(actor, s, a_delta)) {
-				continue;
+			if (s.kind == SummonKind::kAlly) {
+				s.health = actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+				if (!Upkeep(actor, s, a_delta)) {
+					continue;
+				}
 			}
-			if (s.kind == SummonKind::kAlly && s.behavior == Behavior::kWait) {
-				const bool fighting = actor->IsInCombat();
+			const bool fighting = actor->IsInCombat();
+			if (s.behavior == Behavior::kWait) {
 				const auto life = actor->AsActorState()->GetLifeState();
 				if (fighting && life == RE::ACTOR_LIFE_STATE::kRestrained) {
 					actor->SetLifeState(RE::ACTOR_LIFE_STATE::kAlive);
@@ -803,17 +997,16 @@ namespace SoulCollector
 					actor->StopMoving(1.0f);
 				}
 			}
-			if ((s.sinceUpkeep += a_delta) >= 3.0f) {
-				s.sinceUpkeep = 0.0f;
-				if (s.behavior == Behavior::kFollow) {
-					Follow(actor, false);
-				}
-			}
-			if (const float limit = Limit(s); limit > 0.0f && s.elapsed >= limit) {
-				Remove(s);
+			// A follower that lost its way (a cliff, a fast horse) comes back to the player.
+			const bool lost = s.behavior == Behavior::kFollow && !fighting &&
+			                  actor->GetPosition().GetDistance(player->GetPosition()) > kLostDistance;
+			s.away = lost ? s.away + a_delta : 0.0f;
+			if (s.away >= 2.0f) {
+				logger::info("'{}' fell too far behind", s.recipe.name);
+				Sleep(s);
 			}
 		}
-		std::erase_if(slots_, [](const Slot& s) { return !s.handle; });
+		EraseGone();
 		auto list = List();
 		std::lock_guard lock(publishedMutex_);
 		published_ = std::move(list);
@@ -839,12 +1032,34 @@ namespace SoulCollector
 	{
 		std::vector<SummonInfo> out;
 		for (const auto& s : slots_) {
-			auto* actor = ActorOf(s.handle);
-			if (!actor) {
+			if (s.gone) {
 				continue;
 			}
+			auto*      actor = ActorOf(s.handle);
 			SummonInfo info;
-			info.formID = actor->GetFormID();
+			info.formID = actor ? actor->GetFormID() : s.uid;
+			info.hidden = s.hidden;
+			info.home = s.home;
+			info.hasHome = s.hasHome;
+			info.ownPackageID = s.package;
+			info.pos = s.home;
+			info.yaw = s.homeYaw;
+			if (actor) {
+				auto* package = actor->GetCurrentPackage();
+				auto* cell = actor->GetParentCell();
+				auto* av = actor->AsActorValueOwner();
+				info.awake = true;
+				info.loaded = actor->Get3D() != nullptr;
+				info.frozen = IsFrozen(info.formID);
+				info.inCombat = actor->IsInCombat();
+				info.baseID = actor->GetActorBase() ? actor->GetActorBase()->GetFormID() : 0;
+				info.packageID = package ? package->GetFormID() : 0;
+				info.cellID = cell ? cell->GetFormID() : 0;
+				info.health = av->GetActorValue(RE::ActorValue::kHealth);
+				info.maxHealth = av->GetPermanentActorValue(RE::ActorValue::kHealth);
+				info.pos = actor->GetPosition();
+				info.yaw = actor->data.angle.z;
+			}
 			info.name = s.recipe.name;
 			info.kind = s.kind;
 			info.behavior = s.behavior;
@@ -871,15 +1086,20 @@ namespace SoulCollector
 	{
 		nlohmann::json j = nlohmann::json::array();
 		for (const auto& s : slots_) {
-			auto* actor = ActorOf(s.handle);
-			if (!actor || s.kind == SummonKind::kMemory) {
+			if (s.gone || s.kind == SummonKind::kMemory || s.deadFor > 0.0f) {
 				continue;
 			}
-			j.push_back({ { "id", actor->GetFormID() }, { "kind", static_cast<int>(s.kind) }, { "behavior", static_cast<int>(s.behavior) },
-				{ "pose", s.pose }, { "aggressive", s.aggressive }, { "elapsed", s.elapsed }, { "place", s.place },
-				{ "recipe", s.recipe.ToJson() } });
+			nlohmann::json item{ { "kind", static_cast<int>(s.kind) }, { "behavior", static_cast<int>(s.behavior) }, { "pose", s.pose },
+				{ "aggressive", s.aggressive }, { "elapsed", s.elapsed }, { "place", s.place }, { "health", s.health },
+				{ "recipe", s.recipe.ToJson() } };
+			if (s.hasHome) {
+				item["home"] = { s.home.x, s.home.y, s.home.z, s.homeYaw };
+				item["cell"] = s.homeCell.Str();
+				item["world"] = s.homeWorld.Str();
+			}
+			j.push_back(std::move(item));
 		}
-		const auto text = j.dump();
+		const auto text = j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 		const auto size = static_cast<std::uint32_t>(text.size());
 		if (!a_intfc->OpenRecord(kRecordType, kRecordVersion) || !a_intfc->WriteRecordData(size) ||
 			!a_intfc->WriteRecordData(text.data(), size)) {
@@ -904,12 +1124,11 @@ namespace SoulCollector
 		}
 		try {
 			for (const auto& item : nlohmann::json::parse(text)) {
-				RE::FormID id = item.at("id").get<RE::FormID>();
-				if (!a_intfc->ResolveFormID(id, id)) {
-					continue;
+				RE::FormID id = 0;
+				if (a_version < 4 && !a_intfc->ResolveFormID(item.at("id").get<RE::FormID>(), id)) {
+					id = 0;
 				}
-				Slot s;
-				s.kind = static_cast<SummonKind>(item.value("kind", 2));
+				auto s = NewSlot(SoulRecipe::FromJson(item.at("recipe")), static_cast<SummonKind>(item.value("kind", 2)), Behavior::kStand);
 				if (a_version == 2) {
 					s.behavior = item.value("follow", false) ? Behavior::kFollow : Behavior::kStand;
 				} else {
@@ -919,7 +1138,14 @@ namespace SoulCollector
 					s.place = item.value("place", "");
 				}
 				s.elapsed = item.value("elapsed", 0.0f);
-				s.recipe = SoulRecipe::FromJson(item.at("recipe"));
+				s.health = item.value("health", -1.0f);
+				if (auto it = item.find("home"); it != item.end() && it->is_array() && it->size() == 4) {
+					s.hasHome = true;
+					s.home = { (*it)[0].get<float>(), (*it)[1].get<float>(), (*it)[2].get<float>() };
+					s.homeYaw = (*it)[3].get<float>();
+					s.homeCell = FormKey::Parse(item.value("cell", ""));
+					s.homeWorld = FormKey::Parse(item.value("world", ""));
+				}
 				pending_.push_back(std::move(s));
 				pendingIDs_.push_back(id);
 			}
@@ -931,27 +1157,42 @@ namespace SoulCollector
 	void Summons::OnGameLoaded()
 	{
 		for (std::size_t i = 0; i < pending_.size(); ++i) {
-			auto* actor = RE::TESForm::LookupByID<RE::Actor>(pendingIDs_[i]);
-			if (!actor || actor->IsPlayerRef() || actor->IsDeleted()) {
-				continue;
-			}
 			auto& s = pending_[i];
-			s.handle = actor->CreateRefHandle();
-			s.dressed = true;  // the outfit was saved with the actor; the shader and packages were not
+			if (auto* actor = pendingIDs_[i] ? RE::TESForm::LookupByID<RE::Actor>(pendingIDs_[i]) : nullptr;
+				actor && !actor->IsPlayerRef() && actor->IsDynamicForm() && !actor->IsDeleted()) {
+				// Saved before 1.0: an actor on the original's record sits in the save. Take its place and remove it.
+				auto*       cell = actor->GetParentCell() ? actor->GetParentCell() : actor->GetSaveParentCell();
+				const auto* base = actor->GetActorBase();
+				if (base && (base == s.recipe.faceNPC.Resolve() || base == s.recipe.base.Resolve())) {
+					if (cell && s.Stays()) {
+						s.hasHome = true;
+						s.home = actor->GetPosition();
+						s.homeYaw = actor->data.angle.z;
+						s.homeCell = cell->IsInteriorCell() ? FormKey::Of(cell) : FormKey{};
+						s.homeWorld = cell->IsInteriorCell() ? FormKey{} : FormKey::Of(actor->GetWorldspace());
+					}
+					actor->Disable();
+					actor->SetDelete(true);
+					logger::info("'{}' of an older save moves to its own record ({})", s.recipe.name, s.hasHome ? "place kept" : "near you");
+				}
+			}
 			if (s.kind == SummonKind::kExhibit) {
 				s.ring = FreeExhibitIndex();
-			}
-			if (actor->Get3D()) {
-				s.loaded = true;
-				Apply(actor, s);
 			}
 			slots_.push_back(std::move(s));
 		}
 		if (!pending_.empty()) {
-			logger::info("Adopted {} summons from the save", slots_.size());
+			logger::info("{} summons in the save; each wakes when its place is loaded", slots_.size());
 		}
 		pending_.clear();
 		pendingIDs_.clear();
+	}
+
+	void Summons::OnPreLoad()
+	{
+		for (auto& s : slots_) {
+			Sleep(s);
+		}
 	}
 
 	void Summons::OnRevert()
@@ -960,9 +1201,17 @@ namespace SoulCollector
 			std::lock_guard lock(thrownMutex_);
 			thrown_.reset();
 		}
-		slots_.clear();  // the references belong to the game being unloaded
+		{
+			// Created forms get their IDs again in the next game: nothing of this one may be remembered.
+			std::unique_lock l{ g_frozenLock };
+			g_frozen.clear();
+		}
+		SoulBody::Forget();
+		slots_.clear();
 		pending_.clear();
 		pendingIDs_.clear();
 		cooldowns_.clear();
+		std::lock_guard lock(publishedMutex_);
+		published_.clear();
 	}
 }

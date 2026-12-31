@@ -31,6 +31,13 @@ namespace SoulCollector
 		[[nodiscard]] std::optional<SoulRecipe> FindThrown(RE::TESObjectREFR* a_gem) const;  // a gem lying in the world
 		[[nodiscard]] std::optional<SoulRecipe> LastInInventory() const;  // newest bound gem the player holds
 		[[nodiscard]] std::size_t       Count() const;
+		struct GemInfo
+		{
+			std::string gem;   // its name, the key
+			std::string soul;
+			bool        carried{ false };  // in the player's inventory when last looked
+		};
+		[[nodiscard]] std::vector<GemInfo> Gems() const;  // any thread
 
 	private:
 		void Bind(const SoulRecipe& a_recipe);
