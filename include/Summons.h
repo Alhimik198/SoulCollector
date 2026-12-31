@@ -218,6 +218,7 @@ namespace SoulCollector
 		std::vector<Slot>            pending_;    // from the co-save, taken over after the game has loaded
 		std::vector<RE::FormID>      pendingIDs_; // saves made before 1.0: the actor in the save, else 0
 		float                        wakeTimer_{ 0.0f };
+		float                        quiet_{ 0.0f };     // after a load: nobody wakes until it runs out
 		std::map<std::string, float> cooldowns_;  // soul name -> seconds until it can be called from a gem again
 		mutable std::mutex           publishedMutex_;
 		std::vector<SummonInfo>      published_;
