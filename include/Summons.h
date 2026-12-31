@@ -166,10 +166,24 @@ namespace SoulCollector
 			[[nodiscard]] bool Pinned() const { return behavior == Behavior::kStand && kind != SummonKind::kMemory; }
 		};
 
+		// An actor on its way out of the world: hidden, disabled, and deleted when the game has let go of it.
+		struct Leaving
+		{
+			RE::ObjectRefHandle handle;
+			RE::FormID          body{ 0 };
+			bool                release{ false };  // give the record back afterwards
+			SoulRecipe          recipe;            // for the release
+			bool                asked{ false };    // Disable was called
+			float               time{ 0.0f };      // since then
+			float               quiet{ 0.0f };     // without 3D and process
+		};
+
 		Slot       NewSlot(const SoulRecipe& a_recipe, SummonKind a_kind, Behavior a_behavior) const;
 		RE::Actor* Spawn(Slot& a_slot, const RE::NiPoint3& a_pos, float a_yaw);          // makes the actor
 		RE::Actor* SpawnNearPlayer(Slot& a_slot);                                        // at its place around the player
 		void       Sleep(Slot& a_slot);                                                  // takes the actor away, keeps the slot
+		void       Leave(RE::Actor* a_actor, RE::FormID a_body);                         // the only way an actor leaves the world
+		void       TickLeaving(float a_delta);
 		bool       Wake(Slot& a_slot);                                                   // false: its place is not loaded
 		static bool HomeLoaded(const Slot& a_slot);
 		static void SetHome(Slot& a_slot, RE::Actor* a_actor);
@@ -195,6 +209,8 @@ namespace SoulCollector
 		RE::ObjectRefHandle          thrown_;     // the last gem thrown, waiting to land
 		float                        thrownFor_{ 0.0f };
 		std::vector<Slot>            slots_;
+		std::vector<Leaving>         leaving_;
+		bool                         loading_{ false };  // between OnPreLoad and OnGameLoaded
 		std::vector<Slot>            pending_;    // from the co-save, taken over after the game has loaded
 		std::vector<RE::FormID>      pendingIDs_; // saves made before 1.0: the actor in the save, else 0
 		float                        wakeTimer_{ 0.0f };

@@ -175,13 +175,58 @@ namespace SoulCollector
 
 	void Summons::Sleep(Slot& a_slot)
 	{
-		if (auto ref = a_slot.handle.get()) {
-			Freeze(ref->As<RE::Actor>(), false);
-			ref->Disable();
-			ref->SetDelete(true);
+		if (auto* actor = ActorOf(a_slot.handle)) {
+			Leave(actor, a_slot.body);
 		}
 		a_slot.handle.reset();
 		a_slot.poseStage = 0;
+	}
+
+	void Summons::Leave(RE::Actor* a_actor, RE::FormID a_body)
+	{
+		Freeze(a_actor, false);
+		if (auto* root = a_actor->Get3D()) {
+			root->SetAppCulled(true);
+		}
+		Leaving l;
+		l.handle = a_actor->CreateRefHandle();
+		l.body = a_body;
+		leaving_.push_back(std::move(l));
+	}
+
+	void Summons::TickLeaving(float a_delta)
+	{
+		// Actor::Disable only queues the work for the game's task thread. An actor that is marked as deleted before that
+		// work is done gets destroyed at once by the process lists, and the queued task then crashes on what is left of it
+		// (no form ID, no movement controller). So: disable, wait until the game has taken it apart, and only then delete.
+		constexpr float kQuiet = 0.25f;   // this long without 3D and AI process
+		constexpr float kPatience = 5.0f;
+		std::erase_if(leaving_, [&](Leaving& l) {
+			auto* actor = ActorOf(l.handle);
+			if (actor && actor->GetFormID() != 0 && !actor->IsDeleted()) {
+				l.time += a_delta;
+				if (!l.asked || (!actor->IsDisabled() && l.time >= kPatience)) {
+					l.asked = true;
+					l.time = 0.0f;
+					actor->Disable();
+					return false;
+				}
+				if (!actor->IsDisabled()) {
+					return false;
+				}
+				const bool apart = !actor->Get3D() && !actor->GetActorRuntimeData().currentProcess;
+				l.quiet = apart ? l.quiet + a_delta : 0.0f;
+				if (l.quiet < kQuiet && l.time < kPatience) {
+					return false;
+				}
+				logger::info("Actor {:08X} has left{}", actor->GetFormID(), apart ? "" : " (the game still holds parts of it)");
+				actor->SetDelete(true);
+			}
+			if (l.release) {
+				SoulBody::Release(l.recipe, l.body);
+			}
+			return true;
+		});
 	}
 
 	bool Summons::Wake(Slot& a_slot)
@@ -807,7 +852,14 @@ namespace SoulCollector
 			Shatter(a_slot, "left", "leaves. Its soul is gone.");  // a gem gives one call
 		}
 		Sleep(a_slot);
-		SoulBody::Release(a_slot.recipe, a_slot.body);
+		// Its record is free for the next summon once no actor of it is on the way out.
+		if (auto it = std::ranges::find_if(leaving_, [&](const Leaving& l) { return a_slot.body && l.body == a_slot.body; });
+			it != leaving_.end()) {
+			it->release = true;
+			it->recipe = a_slot.recipe;
+		} else {
+			SoulBody::Release(a_slot.recipe, a_slot.body);
+		}
 		a_slot.body = 0;
 		a_slot.gone = true;
 	}
@@ -905,12 +957,16 @@ namespace SoulCollector
 
 	void Summons::Tick(float a_delta)
 	{
+		if (loading_) {
+			return;
+		}
 		TickThrown(a_delta);
 		const auto& cfg = Config::Get();
 		auto*       player = RE::PlayerCharacter::GetSingleton();
 		if (!player || !player->GetParentCell()) {
 			return;
 		}
+		TickLeaving(a_delta);
 		// Sleepers are looked at five times a second and wake one at a time, so a full hall does not stall a frame.
 		bool mayWake = false;
 		if ((wakeTimer_ += a_delta) >= 0.2f) {
@@ -1048,7 +1104,10 @@ namespace SoulCollector
 		return a_ref && std::ranges::any_of(slots_, [&](const Slot& s) {
 			auto ref = s.handle.get();
 			return ref && ref.get() == a_ref;
-		});
+		}) || (a_ref && std::ranges::any_of(leaving_, [&](const Leaving& l) {
+			auto ref = l.handle.get();
+			return ref && ref.get() == a_ref;
+		}));
 	}
 
 	std::vector<SummonInfo> Summons::List() const
@@ -1175,6 +1234,7 @@ namespace SoulCollector
 
 	void Summons::OnGameLoaded()
 	{
+		loading_ = false;
 		for (std::size_t i = 0; i < pending_.size(); ++i) {
 			auto& s = pending_[i];
 			if (auto* actor = pendingIDs_[i] ? RE::TESForm::LookupByID<RE::Actor>(pendingIDs_[i]) : nullptr;
@@ -1190,8 +1250,7 @@ namespace SoulCollector
 						s.homeCell = cell->IsInteriorCell() ? FormKey::Of(cell) : FormKey{};
 						s.homeWorld = cell->IsInteriorCell() ? FormKey{} : FormKey::Of(actor->GetWorldspace());
 					}
-					actor->Disable();
-					actor->SetDelete(true);
+					Leave(actor, 0);
 					logger::info("'{}' of an older save moves to its own record ({})", s.recipe.name, s.hasHome ? "place kept" : "near you");
 				}
 			}
@@ -1209,6 +1268,9 @@ namespace SoulCollector
 
 	void Summons::OnPreLoad()
 	{
+		// Nothing is disabled or deleted here: the load itself destroys actors, and a task queued now could meet a destroyed
+		// one. Whoever survives the load is taken out by the first ticks after it (TickLeaving).
+		loading_ = true;
 		for (auto& s : slots_) {
 			Sleep(s);
 		}
@@ -1224,6 +1286,13 @@ namespace SoulCollector
 			// Created forms get their IDs again in the next game: nothing of this one may be remembered.
 			std::unique_lock l{ g_frozenLock };
 			g_frozen.clear();
+		}
+		for (auto& s : slots_) {
+			Sleep(s);  // a new game from the menu comes without OnPreLoad
+		}
+		for (auto& l : leaving_) {
+			l.release = false;  // the records of the old game are not used again
+			l.body = 0;
 		}
 		SoulBody::Forget();
 		slots_.clear();

@@ -39,6 +39,7 @@ Actors are temporary forms and never enter the game's save. The co-save has the 
 
 - A soul that stays somewhere falls asleep when the player leaves: the actor is removed, its `Slot` remains. It wakes when its place is loaded again.
 - Followers are brought back to the player when they lose their 3D or fall far behind.
+- Every actor leaves through `Summons::Leave`: hidden, then disabled, and deleted by `TickLeaving` only when it has neither 3D nor an AI process. `Actor::Disable` merely queues a task; deleting right after it lets the process lists destroy the actor first, and the task then crashes. While a save loads nothing is disabled or deleted; what survives the load is removed after it.
 - After loading, all summons start asleep and wake one at a time.
 - Saves made before 1.0 hold real actors: `OnGameLoaded` takes their place over and deletes them.
 
