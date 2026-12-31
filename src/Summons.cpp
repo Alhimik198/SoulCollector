@@ -1088,17 +1088,11 @@ namespace SoulCollector
 			return;
 		}
 		TickLeaving(a_delta);
-		// Sleepers are looked at five times a second and wake one at a time, each after the one before has its body, clothes
-		// and ghost effect: a full hall does not stall a frame, and body mods build one figure at a time. After a load the
-		// game first gets some quiet to finish its own work.
-		constexpr float kArrival = 3.0f;  // one that takes longer (its 3D does not come) holds up nobody
-		quiet_ = std::max(quiet_ - a_delta, 0.0f);
+		// Sleepers are looked at five times a second and wake one at a time, so a full hall does not stall a frame.
 		bool mayWake = false;
 		if ((wakeTimer_ += a_delta) >= 0.2f) {
 			wakeTimer_ = 0.0f;
-			mayWake = player->Is3DLoaded() && quiet_ <= 0.0f && std::ranges::none_of(slots_, [](const Slot& s) {
-				return !s.gone && s.handle && !(s.loaded && s.shaded) && s.age < kArrival;
-			});
+			mayWake = player->Is3DLoaded();
 		}
 		for (auto& s : slots_) {
 			if (s.gone) {
@@ -1364,7 +1358,6 @@ namespace SoulCollector
 	void Summons::OnGameLoaded()
 	{
 		loading_ = false;
-		quiet_ = 2.0f;
 		for (std::size_t i = 0; i < pending_.size(); ++i) {
 			auto& s = pending_[i];
 			if (auto* actor = pendingIDs_[i] ? RE::TESForm::LookupByID<RE::Actor>(pendingIDs_[i]) : nullptr;
