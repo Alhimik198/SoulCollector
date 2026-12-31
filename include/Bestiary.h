@@ -41,7 +41,7 @@ namespace SoulCollector
 		void AddListener(NewEntryListener a_fn);
 
 		void OnSave(SKSE::SerializationInterface* a_intfc);
-		void OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version);
+		void OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length);
 		void OnRevert();
 
 	private:

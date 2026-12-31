@@ -21,6 +21,20 @@ namespace SoulCollector
 			return form ? form->As<T>() : nullptr;
 		}
 
+		void DropServiceSpells(RE::TESNPC* a_npc, const RE::TESForm* a_source, const RE::TESForm* a_base)
+		{
+			auto* list = a_npc->actorEffects;
+			std::vector<RE::SpellItem*> foreign;
+			for (std::uint32_t i = 0; list && list->spells && i < list->numSpells; ++i) {
+				if (list->spells[i] && !SoulRecipe::OwnSpell(list->spells[i], { a_source, a_base })) {
+					foreign.push_back(list->spells[i]);
+				}
+			}
+			for (auto* spell : foreign) {
+				list->RemoveSpell(spell);
+			}
+		}
+
 		void Strip(RE::TESNPC* a_npc)
 		{
 			// The lists are the copy's own (the engine copies them element by element), so clearing them is safe.
@@ -81,6 +95,7 @@ namespace SoulCollector
 		}
 		npc->Copy(source);
 		Strip(npc);
+		DropServiceSpells(npc, source, base);
 		if (npc->faceNPC != source) {
 			logger::warn("Record {:08X} of '{}': the face was not linked, linking it", npc->GetFormID(), a_recipe.name);
 			npc->faceNPC = source;

@@ -7,6 +7,7 @@
 #include "Lang.h"
 #include "UI/Ui.h"
 #include "Lore.h"
+#include "SpfBridge.h"
 
 namespace
 {
@@ -241,9 +242,9 @@ namespace
 			if (type == SoulCollector::SoulStore::kRecordType) {
 				SoulCollector::SoulStore::Get().OnLoad(a_intfc, version, length);
 			} else if (type == SoulCollector::Bestiary::kRecordType) {
-				SoulCollector::Bestiary::Get().OnLoad(a_intfc, version);
+				SoulCollector::Bestiary::Get().OnLoad(a_intfc, version, length);
 			} else if (type == SoulCollector::Summons::kRecordType) {
-				SoulCollector::Summons::Get().OnLoad(a_intfc, version);
+				SoulCollector::Summons::Get().OnLoad(a_intfc, version, length);
 			}
 		}
 	}
@@ -256,9 +257,6 @@ namespace
 		}
 		if (a_msg && a_msg->type == SKSE::MessagingInterface::kPreLoadGame) {
 			SoulCollector::Summons::Get().OnPreLoad();
-		}
-		if (a_msg && a_msg->type == SKSE::MessagingInterface::kSaveGame) {
-			SoulCollector::Summons::Get().ClearMemories();  // memories never go into a save; allies and exhibits do, in the co-save
 		}
 		if (a_msg && a_msg->type == SKSE::MessagingInterface::kDataLoaded) {
 			if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
@@ -275,6 +273,7 @@ namespace
 			}
 			SoulCollector::Lore::Load();
 			SoulCollector::UI::Install();
+			SoulCollector::SpfBridge::Request();  // commands for The Elder Python Scrolls, if it is there
 		}
 	}
 }
@@ -288,6 +287,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	SoulCollector::Lang::SetLanguage(SoulCollector::Config::Get().language);
 	SKSE::AllocTrampoline(64);  // own bestiary window: Renderer::End call hook
 	SKSE::GetMessagingInterface()->RegisterListener(MessageHandler);
+	SKSE::GetMessagingInterface()->RegisterListener(nullptr, SoulCollector::SpfBridge::OnMessage);  // answers of other plugins
 	PlayerUpdateHook::Install();
 	SoulCollector::Summons::InstallHooks();
 	SoulCollector::SoulStore::InstallHooks();

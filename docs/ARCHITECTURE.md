@@ -15,7 +15,7 @@ A C++23 SKSE plugin on CommonLibSSE-NG (alandtse). One DLL for SE 1.5.97 and AE 
 | Summons | `Summons.*` | Allies, exhibits, hall pieces, memories: placing, orders, poses, upkeep, sleep and waking. |
 | UI | `UI/BestiaryView.cpp` | The window's content, drawn through the `Ui` interface by two hosts: our overlay (`OverlayHost`, vendored Dear ImGui as `SCImGui`) and SKSE Menu Framework (`MenuFrameworkHost`). |
 | API | `SoulCollectorAPI.h`, `API.cpp` | Versioned interface for other menus (EleriumUI). |
-| Tests | `SoulCollectorTest.h`, `TestAPI.cpp` | State as JSON and text commands for automated tests. |
+| Scripts | `SpfBridge.*`, `UI/WindowScript.*` | Commands for The Elder Python Scrolls ([SPF_BRIDGE.md](SPF_BRIDGE.md)); reads and presses the window's widgets by wrapping `Ui`. |
 
 ## The record of a summon (SoulBody)
 
@@ -24,7 +24,8 @@ A copy placed on the original's NPC record lives the original's life: its schedu
 1. The form factory creates a `TESNPC`; the engine's `TESNPC::Copy` fills it from the face record.
 2. Packages, factions, override lists, crime faction, death item, template and the essential, protected, unique and respawn flags are removed. Scripts and relations are not copied by the engine at all.
 3. Class, combat style, voice, weight and race are set as they were captured, then the player faction and exactly one package.
-4. `SetTemporary` keeps the record out of the save.
+4. Service abilities that mods hand out to every NPC record at start (visual effects, physics) are dropped: `SoulRecipe::OwnSpell`.
+5. `SetTemporary` keeps the record out of the save.
 
 **Face.** `TESNPC::Copy` sets `faceNPC` to the source, and the engine finds the head file by following `faceNPC` to its root (SE id 24222, AE id 24726). Generated bandits work the same way, so face mods apply.
 
@@ -59,7 +60,7 @@ A posed exhibit is hidden, sinks to the floor if it is new, takes the pose with 
 |---|---|
 | `PlayerCharacter` vtable 0xAD | per-frame tick |
 | `Character` vtable 0x7D (`UpdateAnimation`) | statuettes get no animation time |
-| `ExtraTextDisplayData` vtable 0x02 | different custom names no longer stack (the game says all are equal) |
+| `ExtraTextDisplayData` vtable 0x02 | named gems of different souls no longer stack (the game says all names are equal); other items are left to the game |
 | `Renderer::End` + 0x9 | our window |
 
 ## Pitfalls

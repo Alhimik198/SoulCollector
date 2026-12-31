@@ -11,10 +11,19 @@
 
 ### Fixed
 - Summons of tall and short races had their height applied twice.
+- An ally made from an essential character could not die, not even from the deadly blow of the soul link.
+- Service abilities of other mods (visual effects and the like) were captured with every soul.
+- Renamed items of other mods stopped stacking; now only named gems are kept apart.
+- A soul could stay frozen in the next loaded game when a reference got the ID of a posed exhibit.
+- A damaged co-save could crash the game while loading.
+- Calling one of two gems with the same soul released both.
+- The arranging handles could read an exhibit that was just being removed.
+- Setting a hotkey in SKSE Menu Framework picked up keys typed in other programs.
 - A soul name with broken UTF-8 could make saving the co-save fail.
 
 ### Added
-- Test access for automated checks (`SoulCollectorTest.h`).
+- Commands for The Elder Python Scrolls ([SPF_BRIDGE.md](SPF_BRIDGE.md)).
+- "Empty the hall" on the Hall of Souls tab.
 - Licences of the libraries used, and a script that makes the release archive.
 
 ## 0.1.0 development (18 to 22 December 2026)

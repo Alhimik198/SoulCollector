@@ -46,6 +46,8 @@ namespace SoulCollector::UI
 		virtual void SetNextItemWidth(float a_w) = 0;
 		virtual float AvailWidth() = 0;
 		virtual float AvailHeight() = 0;
+		// Of the widget drawn last: middle x, y and w, h as shares of the screen. For scripts; false where unknown.
+		virtual bool LastRect(std::array<float, 4>&) { return false; }
 
 		// controls
 		virtual bool Button(const char* a_label) = 0;
@@ -99,5 +101,21 @@ namespace SoulCollector::UI
 		bool WantsTextInput();
 		void Arrange(RE::FormID a_id);  // 0 = back to the window
 		RE::FormID Arranging();
+
+		// For scripts: a mouse of its own. It plays the steps, one a frame, and stays at the last one for ten seconds more or
+		// until no steps are sent.
+		struct PointerStep
+		{
+			float x{ 0.0f }, y{ 0.0f };  // shares of the screen
+			bool  down{ false };
+		};
+		void Pointer(std::vector<PointerStep> a_steps);
+		bool PointerBusy();
+		struct Handle
+		{
+			std::string name;  // center, x, y, z, plane, ring
+			float       x{ 0.0f }, y{ 0.0f };
+		};
+		std::vector<Handle> Handles();  // the arranging handles on the screen now
 	}
 }

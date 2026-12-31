@@ -27,8 +27,8 @@ SKSE64 and Address Library for SKSE Plugins. Optional: SKSE Menu Framework (adds
 
 - Summoned souls are never written into the game's save. The plugin keeps them in its own SKSE co-save and brings them back after loading.
 - The original characters are not touched: a summon lives on a record of its own.
-- One change affects other mods' items: renamed items with different names no longer stack. The game would otherwise merge named gems and lose names.
-- Removing the plugin: dismiss everyone and save. Gems keep their names; nothing else stays.
+- Named gems of different souls never stack with each other. Other items are not affected.
+- Removing the plugin: load your save with version 1.0 or newer, send everyone away (**Dismiss all** on the On display tab, **Empty the hall** on the Hall of Souls tab) and save. Gems keep their names. Versions before 1.0 kept exhibits in the save itself; loading and saving once with 1.0 takes them out.
 
 ## Building
 
@@ -42,6 +42,7 @@ build.bat
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Changelog](docs/CHANGELOG.md)
+- [Commands for The Elder Python Scrolls](docs/SPF_BRIDGE.md)
 - [EleriumUI integration](docs/ELERIUM_INTEGRATION.md)
 - [Third-party licences](licenses/README.md)
 
@@ -64,4 +65,4 @@ SKSE-плагин для Skyrim SE 1.5.97 и AE 1.6.x: одна DLL, без ESP 
 
 По умолчанию интерфейс английский, русский включается в настройках окна бестиария.
 
-Призванные не попадают в сохранение игры: плагин хранит их в своём файле SKSE и возвращает после загрузки. Перед удалением мода отпустите всех и сохранитесь.
+Призванные не попадают в сохранение игры: плагин хранит их в своём файле SKSE и возвращает после загрузки. Перед удалением мода загрузите игру с версией 1.0 или новее, отпустите всех («На виду» и «Очистить зал» в Зале душ) и сохранитесь.

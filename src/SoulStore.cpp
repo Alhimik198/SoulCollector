@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "SoulStore.h"
 #include "Config.h"
+#include "Record.h"
 
 namespace SoulCollector
 {
@@ -26,6 +27,21 @@ namespace SoulCollector
 			replace("{gem}", a_gem);
 			replace("{soul}", a_soul);
 			return out;
+		}
+
+		// Is it this name, or this name with the number UniqueName gave it? "Gem (Bandit) 2" yes; another soul's name no.
+		bool IsNumbered(std::string_view a_name, std::string_view a_wanted)
+		{
+			if (!a_name.starts_with(a_wanted)) {
+				return false;
+			}
+			auto rest = a_name.substr(a_wanted.size());
+			if (rest.empty()) {
+				return true;
+			}
+			rest.remove_prefix(rest.starts_with(" #") ? 2 : rest.starts_with(' ') ? 1 : 0);
+			return !rest.empty() && rest.size() < a_name.size() - a_wanted.size() &&
+			       std::ranges::all_of(rest, [](char c) { return c >= '0' && c <= '9'; });
 		}
 
 		// CommonLib's cross-runtime build gets sizeof(ExtraDataList) wrong (12 bytes), so `new ExtraDataList`
@@ -86,7 +102,9 @@ namespace SoulCollector
 			static bool thunk(const RE::ExtraTextDisplayData* a_this, const RE::BSExtraData* a_rhs)
 			{
 				const auto* rhs = static_cast<const RE::ExtraTextDisplayData*>(a_rhs);  // the game checks the type first
-				if (rhs && (a_this->IsPlayerSet() || rhs->IsPlayerSet()) && a_this->displayName != rhs->displayName) {
+				// Only our gems: every other renamed item stacks as the game sees fit.
+				if (rhs && a_this->displayName != rhs->displayName &&
+					(SoulStore::Get().IsBound(a_this->displayName.c_str()) || SoulStore::Get().IsBound(rhs->displayName.c_str()))) {
 					return true;
 				}
 				return func(a_this, a_rhs);
@@ -99,7 +117,7 @@ namespace SoulCollector
 	{
 		REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_ExtraTextDisplayData[0] };
 		NameCompareHook::func = vtbl.write_vfunc(0x2, NameCompareHook::thunk);
-		logger::info("Soul gems: differently named items no longer stack");
+		logger::info("Soul gems: gems of different souls no longer stack");
 	}
 
 	void SoulStore::SplitMergedGems()
@@ -126,7 +144,7 @@ namespace SoulCollector
 				for (auto it = order_.rbegin(); it != order_.rend() && static_cast<int>(lost.size()) < surplus; ++it) {
 					auto r = recipes_.find(*it);
 					if (r != recipes_.end() && !held.contains(*it) && std::ranges::find(lost, *it) == lost.end() &&
-						it->starts_with(FormatGemName(entry->object->GetName(), r->second.name.empty() ? "?" : r->second.name))) {
+						IsNumbered(*it, FormatGemName(entry->object->GetName(), r->second.name.empty() ? "?" : r->second.name))) {
 						lost.push_back(*it);
 					}
 				}
@@ -283,10 +301,30 @@ namespace SoulCollector
 
 		logger::info("Soul of '{}' bound to gem '{}'", a_recipe.name, a_outName);
 		std::lock_guard lock(mutex_);
-		recipes_[a_outName] = a_recipe;
+		auto& kept = recipes_[a_outName] = a_recipe;
+		kept.gem = a_outName;
+		std::erase(order_, a_outName);  // the name of a gem that shattered may come again
 		order_.push_back(a_outName);
 		inPlayer_.insert(a_outName);
+		Trim();
 		return true;
+	}
+
+	void SoulStore::Trim()
+	{
+		// A gem that left the inventory may lie in a chest for the whole game, and nothing tells when it is truly lost. So
+		// only a flood of them is cut, the oldest first; such a gem stays a filled gem with a name.
+		constexpr std::size_t kMost = 1000;
+		std::erase_if(order_, [&](const std::string& n) { return !recipes_.contains(n); });
+		for (auto it = order_.begin(); it != order_.end() && recipes_.size() > kMost;) {
+			if (inPlayer_.contains(*it)) {
+				++it;
+				continue;
+			}
+			logger::info("More than {} souls kept: the oldest one outside the inventory, '{}', is let go", kMost, *it);
+			recipes_.erase(*it);
+			it = order_.erase(it);
+		}
 	}
 
 	void SoulStore::DumpGems()
@@ -325,30 +363,20 @@ namespace SoulCollector
 
 	bool SoulStore::DestroyGemOf(const SoulRecipe& a_recipe, RE::ObjectRefHandle a_thrown)
 	{
-		std::set<std::string> keys;
-		{
-			std::lock_guard lock(mutex_);
-			for (const auto& [key, r] : recipes_) {
-				if (r.name == a_recipe.name && r.trappedFormID == a_recipe.trappedFormID && r.gameDaysPassed == a_recipe.gameDaysPassed) {
-					keys.insert(key);
-				}
-			}
-		}
+		const std::string& key = a_recipe.gem;  // this gem and no other, even if another holds the same soul
 		if (auto gem = a_thrown.get()) {
 			gem->Disable();
 			gem->SetDelete(true);
 			std::lock_guard lock(mutex_);
-			for (const auto& key : keys) {
-				recipes_.erase(key);
-				inPlayer_.erase(key);
-				logger::info("Gem '{}' shattered where it fell: its soul was called", key);
-			}
+			recipes_.erase(key);
+			inPlayer_.erase(key);
+			logger::info("Gem '{}' shattered where it fell: its soul was called", key);
 			return true;
 		}
 		RE::TESBoundObject* obj = nullptr;
 		RE::ExtraDataList*  list = nullptr;
 		ForEachPlayerGemList([&](RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_list) {
-			if (const char* n = NameOf(a_list); !obj && n && keys.contains(n)) {
+			if (const char* n = NameOf(a_list); !obj && n && key == n) {
 				obj = a_entry->object;
 				list = a_list;
 			}
@@ -364,11 +392,9 @@ namespace SoulCollector
 			logger::info("Shattering gem: removed");
 		}
 		std::lock_guard lock(mutex_);
-		for (const auto& key : keys) {
-			recipes_.erase(key);
-			inPlayer_.erase(key);
-			logger::info("Gem '{}' shattered: its soul was called{}", key, found ? "" : " (not in the inventory)");
-		}
+		recipes_.erase(key);
+		inPlayer_.erase(key);
+		logger::info("Gem '{}' shattered: its soul was called{}", key, found ? "" : " (not in the inventory)");
 		return found;
 	}
 
@@ -458,35 +484,24 @@ namespace SoulCollector
 		}
 	}
 
-	void SoulStore::OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t)
+	void SoulStore::OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length)
 	{
 		if (a_version != 1 && a_version != kRecordVersion) {
 			logger::warn("Unknown soul recipe record version {}", a_version);
 			return;
 		}
-		std::uint32_t size = 0;
-		if (!a_intfc->ReadRecordData(size)) {
+		const auto record = ReadRecord(a_intfc, a_length, "soul recipes");
+		if (!record) {
 			return;
 		}
-		std::string text(size, '\0');
-		if (a_intfc->ReadRecordData(text.data(), size) != size) {
-			logger::error("Soul recipe record is truncated");
-			return;
-		}
-		nlohmann::json j;
-		try {
-			j = nlohmann::json::parse(text);
-		} catch (const std::exception& e) {
-			logger::error("Soul recipe record is damaged: {}", e.what());
-			return;
-		}
-		const auto& recipes = a_version == 1 ? j : j.value("recipes", nlohmann::json::object());
+		const auto& j = *record;
+		const auto  recipes = a_version == 1 ? j : j.value("recipes", nlohmann::json::object());
 		std::lock_guard lock(mutex_);
 		recipes_.clear();
 		order_.clear();
 		for (const auto& [name, recipe] : recipes.items()) {
 			try {
-				recipes_[name] = SoulRecipe::FromJson(recipe);
+				(recipes_[name] = SoulRecipe::FromJson(recipe)).gem = name;
 			} catch (const std::exception& e) {
 				logger::error("Soul recipe '{}' is damaged, skipped: {}", name, e.what());
 			}
@@ -513,6 +528,15 @@ namespace SoulCollector
 		std::lock_guard lock(mutex_);
 		auto it = recipes_.find(a_gemName);
 		return it != recipes_.end() ? std::optional(it->second) : std::nullopt;
+	}
+
+	bool SoulStore::IsBound(const char* a_name) const
+	{
+		if (!a_name || !*a_name) {
+			return false;
+		}
+		std::lock_guard lock(mutex_);
+		return recipes_.contains(a_name);
 	}
 
 	std::optional<SoulRecipe> SoulStore::FindThrown(RE::TESObjectREFR* a_gem) const

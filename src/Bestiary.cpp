@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "Bestiary.h"
 #include "Lang.h"
+#include "Record.h"
 
 namespace SoulCollector
 {
@@ -104,28 +105,17 @@ namespace SoulCollector
 		}
 	}
 
-	void Bestiary::OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version)
+	void Bestiary::OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length)
 	{
 		if (a_version != kRecordVersion) {
 			logger::warn("Unknown bestiary record version {}", a_version);
 			return;
 		}
-		std::uint32_t size = 0;
-		if (!a_intfc->ReadRecordData(size)) {
+		const auto record = ReadRecord(a_intfc, a_length, "bestiary entries");
+		if (!record) {
 			return;
 		}
-		std::string text(size, '\0');
-		if (a_intfc->ReadRecordData(text.data(), size) != size) {
-			logger::error("Bestiary record is truncated");
-			return;
-		}
-		nlohmann::json j;
-		try {
-			j = nlohmann::json::parse(text);
-		} catch (const std::exception& e) {
-			logger::error("Bestiary record is damaged: {}", e.what());
-			return;
-		}
+		const auto& j = *record;
 		std::lock_guard lock(mutex_);
 		entries_.clear();
 		nextOrder_ = 0;

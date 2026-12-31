@@ -6,6 +6,7 @@
 #include "Summons.h"
 #include "Config.h"
 #include "Lang.h"
+#include "UI/WindowScript.h"
 
 #include <d3d11.h>
 
@@ -32,6 +33,32 @@ namespace SoulCollector::UI::OverlayHost
 		bool                  g_controlsLocked = false;
 
 		ImFont* g_titleFont = nullptr;
+
+		// ---- a script's mouse (Pointer) ----
+		std::mutex                            g_pointerMutex;
+		std::deque<PointerStep>               g_pointerSteps;
+		std::optional<PointerStep>            g_pointer;  // where it is; empty = the player's own mouse
+		std::chrono::steady_clock::time_point g_pointerUntil;
+		std::vector<Handle>                   g_handles;  // of the last frame
+
+		std::optional<PointerStep> NextPointerStep()
+		{
+			std::lock_guard l(g_pointerMutex);
+			if (!g_pointerSteps.empty()) {
+				g_pointer = g_pointerSteps.front();
+				g_pointerSteps.pop_front();
+				g_pointerUntil = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+			} else if (g_pointer && std::chrono::steady_clock::now() > g_pointerUntil) {
+				g_pointer.reset();
+			}
+			return g_pointer;
+		}
+
+		bool ScriptHasPointer()
+		{
+			std::lock_guard l(g_pointerMutex);
+			return g_pointer || !g_pointerSteps.empty();
+		}
 
 		// Palette after EleriumUI's inventory skin: warm dark panels, beige frames, gold accents.
 		namespace Pal
@@ -351,6 +378,15 @@ namespace SoulCollector::UI::OverlayHost
 				ImGui::PopID();
 				return clicked;
 			}
+			bool LastRect(std::array<float, 4>& a_out) override
+			{
+				const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax(), s = ImGui::GetIO().DisplaySize;
+				if (s.x <= 0.0f || s.y <= 0.0f) {
+					return false;
+				}
+				a_out = { (a.x + b.x) * 0.5f / s.x, (a.y + b.y) * 0.5f / s.y, (b.x - a.x) / s.x, (b.y - a.y) / s.y };
+				return true;
+			}
 			bool RadioButton(const char* a_label, bool a_active) override { return ImGui::RadioButton(a_label, a_active); }
 			bool InputTextWithHint(const char* a_id, const char* a_hint, char* a_buf, std::size_t a_size) override
 			{
@@ -397,7 +433,8 @@ namespace SoulCollector::UI::OverlayHost
 
 		LRESULT CALLBACK WndProcHook(HWND a_hwnd, UINT a_msg, WPARAM a_wParam, LPARAM a_lParam)
 		{
-			if (g_initialized && g_open.load()) {
+			const bool mouse = a_msg >= WM_MOUSEFIRST && a_msg <= WM_MOUSELAST;
+			if (g_initialized && g_open.load() && !(mouse && ScriptHasPointer())) {
 				ImGuiContext* prev = ImGui::GetCurrentContext();
 				ImGui::SetCurrentContext(g_context);
 				const bool handled = ImGui_ImplWin32_WndProcHandler(a_hwnd, a_msg, a_wParam, a_lParam) != 0;
@@ -538,23 +575,26 @@ namespace SoulCollector::UI::OverlayHost
 			});
 		}
 
-		void DrawGizmo(RE::Actor* a_actor, bool a_canInteract)
+		// Works on what the main thread published, never on the actor itself: that one may go away while a frame is drawn.
+		void DrawGizmo(const SummonInfo& a_actor, bool a_canInteract)
 		{
 			auto& g = g_gizmo;
 			auto* cam = RE::Main::WorldRootCamera();
 			const ImGuiIO& io = ImGui::GetIO();
 			const ImVec2 size = io.DisplaySize;
-			if (!g.dragging || g.target != a_actor->GetFormID()) {
+			if (!g.dragging || g.target != a_actor.formID) {
 				g.dragging = false;
-				g.target = a_actor->GetFormID();
-				g.pos = a_actor->GetPosition();
-				g.yaw = a_actor->data.angle.z;
+				g.target = a_actor.formID;
+				g.pos = a_actor.pos;
+				g.yaw = a_actor.yaw;
 			}
 			const RE::NiPoint3 origin = g.pos + RE::NiPoint3{ 0.0f, 0.0f, 8.0f };
 			ImVec2 o{};
 			if (!cam || !Project(cam, origin, size, o)) {
 				return;
 			}
+			std::vector<Handle> handles{ { "center", o.x / size.x, o.y / size.y } };
+			const auto          handle = [&](const char* a_name, const ImVec2& a_at) { handles.push_back({ a_name, a_at.x / size.x, a_at.y / size.y }); };
 			const float camDist = (origin - cam->world.translate).Length();
 			if (!g.dragging) {
 				g.arm = std::clamp(camDist * 0.17f, 12.0f, 220.0f);
@@ -582,6 +622,10 @@ namespace SoulCollector::UI::OverlayHost
 				const float p0 = 0.22f * g.arm, p1 = 0.44f * g.arm;
 				const bool okQ = Project(cam, origin + ax * p0 + ay * p0, size, q0) && Project(cam, origin + ax * p1 + ay * p0, size, q1) &&
 				                 Project(cam, origin + ax * p1 + ay * p1, size, q2) && Project(cam, origin + ax * p0 + ay * p1, size, q3);
+				if (okX) handle("x", tx);
+				if (okY) handle("y", ty);
+				if (okZ) handle("z", tz);
+				if (okQ) handle("plane", ImVec2((q0.x + q2.x) * 0.5f, (q0.y + q2.y) * 0.5f));
 				if (!g.dragging && a_canInteract) {
 					auto inQuad = [&](const ImVec2& p) {
 						auto c = [](const ImVec2& a, const ImVec2& b, const ImVec2& q) { return (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x); };
@@ -676,6 +720,9 @@ namespace SoulCollector::UI::OverlayHost
 					const float t = static_cast<float>(i) / kSegs * 2.0f * std::numbers::pi_v<float>;
 					ok[i] = Project(cam, origin + RE::NiPoint3{ std::cos(t) * rad, std::sin(t) * rad, 0.0f }, size, pts[i]);
 				}
+				if (ok[0]) {
+					handle("ring", pts[0]);
+				}
 				if (!g.dragging && a_canInteract) {
 					for (int i = 0; i < kSegs; ++i) {
 						if (ok[i] && ok[i + 1] && SegDist(mouse, pts[i], pts[i + 1]) < 11.0f) {
@@ -717,6 +764,10 @@ namespace SoulCollector::UI::OverlayHost
 				}
 				dl->AddCircleFilled(o, 4.5f, IM_COL32(238, 118, 34, 235), 16);
 			}
+			{
+				std::lock_guard l(g_pointerMutex);
+				g_handles = std::move(handles);
+			}
 			if (g.dragging && !label.empty()) {
 				const ImVec2 ts = ImGui::CalcTextSize(label.c_str());
 				const ImVec2 mn(mouse.x + 14.0f, mouse.y - ts.y - 14.0f), mx(mn.x + ts.x + 14.0f, mn.y + ts.y + 8.0f);
@@ -727,14 +778,14 @@ namespace SoulCollector::UI::OverlayHost
 		}
 
 		// The small panel shown while arranging; false when the player is done.
-		bool DrawArrangePanel(OverlayUi& a_ui, RE::Actor* a_actor)
+		bool DrawArrangePanel(Ui& a_ui, const SummonInfo& a_actor)
 		{
 			const ImGuiIO& io = ImGui::GetIO();
 			ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, 24.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
 			bool keep = true;
 			if (ImGui::Begin("###SoulCollectorArrange", nullptr,
 					ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse)) {
-				ImGui::TextColored(Pal::gold, "%s", a_actor->GetDisplayFullName());
+				ImGui::TextColored(Pal::gold, "%s", a_actor.name.c_str());
 				ImGui::SameLine();
 				ImGui::TextColored(Pal::desc, "%s", Lang::T("Arrange"));
 				auto& g = g_gizmo;
@@ -747,7 +798,7 @@ namespace SoulCollector::UI::OverlayHost
 				}
 				a_ui.SameLine();
 				if (a_ui.SmallButton(Lang::T("Face me"))) {
-					const auto id = a_actor->GetFormID();
+					const auto id = a_actor.formID;
 					g.dragging = false;
 					g.target = 0;  // re-read after the turn
 					SKSE::GetTaskInterface()->AddTask([id]() { Summons::Get().FaceMe(id); });
@@ -793,7 +844,10 @@ namespace SoulCollector::UI::OverlayHost
 			}
 			io.MouseDrawCursor = true;
 			io.FontGlobalScale = Config::Get().uiScale;
-			if (::GetForegroundWindow() == g_hwnd) {
+			if (const auto step = NextPointerStep()) {
+				io.AddMousePosEvent(step->x * io.DisplaySize.x, step->y * io.DisplaySize.y);
+				io.AddMouseButtonEvent(0, step->down);
+			} else if (::GetForegroundWindow() == g_hwnd) {
 				POINT cursor{};
 				RECT  client{};
 				if (::GetCursorPos(&cursor) && ::ScreenToClient(g_hwnd, &cursor) && ::GetClientRect(g_hwnd, &client) &&
@@ -806,16 +860,24 @@ namespace SoulCollector::UI::OverlayHost
 			}
 			ImGui::NewFrame();
 
-			static OverlayUi ui;
+			static OverlayUi real;
+			auto&            ui = WindowScript::Begin(real);
 			bool open = true;
 			const RE::FormID arranging = g_arrange.load();
-			auto* arranged = arranging ? RE::TESForm::LookupByID<RE::Actor>(arranging) : nullptr;
-			if (arranging && (!arranged || !arranged->Is3DLoaded())) {
-				g_arrange = 0;
-				arranged = nullptr;
+			std::optional<SummonInfo> arranged;
+			if (arranging) {
+				for (auto& s : Summons::Get().Published()) {
+					if (s.formID == arranging && s.loaded) {
+						arranged = std::move(s);
+						break;
+					}
+				}
+				if (!arranged) {
+					g_arrange = 0;
+				}
 			}
 			if (arranged) {
-				if (!DrawArrangePanel(ui, arranged)) {
+				if (!DrawArrangePanel(ui, *arranged)) {
 					g_arrange = 0;
 					if (SoulCollector::UI::UsesMenuFramework()) {
 						open = false;  // back to the framework's window
@@ -864,6 +926,7 @@ namespace SoulCollector::UI::OverlayHost
 			}
 			ImGui::End();
 			}
+			WindowScript::End();
 			g_wantText = io.WantTextInput;
 
 			ImGui::Render();
@@ -928,6 +991,27 @@ namespace SoulCollector::UI::OverlayHost
 	}
 
 	bool IsOpen() { return g_open.load(); }
+
+	void Pointer(std::vector<PointerStep> a_steps)
+	{
+		std::lock_guard l(g_pointerMutex);
+		g_pointerSteps.assign(a_steps.begin(), a_steps.end());
+		if (a_steps.empty()) {
+			g_pointer.reset();
+		}
+	}
+
+	bool PointerBusy()
+	{
+		std::lock_guard l(g_pointerMutex);
+		return !g_pointerSteps.empty();
+	}
+
+	std::vector<Handle> Handles()
+	{
+		std::lock_guard l(g_pointerMutex);
+		return g_handles;
+	}
 
 	void Arrange(RE::FormID a_id)
 	{

@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "Summons.h"
+#include "Record.h"
 #include "SoulBody.h"
 #include "SoulStore.h"
 #include "Config.h"
@@ -107,7 +108,7 @@ namespace SoulCollector
 		}
 		actor->SetActivationBlocked(true);  // no talking, no looting
 		a_slot.handle = handle;
-		a_slot.age = a_slot.away = a_slot.deadFor = 0.0f;
+		a_slot.age = a_slot.away = a_slot.deadFor = a_slot.doomed = 0.0f;
 		a_slot.dressed = a_slot.shaded = a_slot.loaded = false;
 		a_slot.hidden = true;
 		a_slot.lastHealth = -1.0f;
@@ -214,8 +215,11 @@ namespace SoulCollector
 				av->SetBaseActorValue(RE::ActorValue::kHealth, it->base);  // the soul's own health
 			}
 			for (const auto& key : a_slot.recipe.spells) {
-				if (auto* form = key.Resolve(); form && form->Is(RE::FormType::Spell)) {
-					a_actor->AddSpell(form->As<RE::SpellItem>());
+				auto* form = key.Resolve();
+				auto* spell = form ? form->As<RE::SpellItem>() : nullptr;
+				// Souls caught before 1.0 also remember the service abilities of other mods.
+				if (spell && SoulRecipe::OwnSpell(spell, { a_slot.recipe.base.Resolve(), a_slot.recipe.faceNPC.Resolve() })) {
+					a_actor->AddSpell(spell);
 				}
 			}
 			if (a_slot.health > 0.0f) {
@@ -466,6 +470,7 @@ namespace SoulCollector
 			const float damage = a_slot.lastHealth - now;
 			if (damage >= pav->GetActorValue(RE::ActorValue::kHealth)) {
 				a_slot.lastHealth = -1.0f;
+				a_slot.doomed = std::max(a_slot.doomed, 0.001f);
 				a_actor->KillImmediate();  // the death is handled (and the gem shattered) by Tick
 				return true;
 			}
@@ -549,7 +554,8 @@ namespace SoulCollector
 			// One call per soul, even if its gem somehow survived the first.
 			if (std::ranges::any_of(slots_, [&](const Slot& s) {
 					return s.kind == SummonKind::kAlly && !s.gone && s.recipe.name == a_recipe.name &&
-				           s.recipe.trappedFormID == a_recipe.trappedFormID && s.recipe.gameDaysPassed == a_recipe.gameDaysPassed;
+				           s.recipe.trappedFormID == a_recipe.trappedFormID && s.recipe.gameDaysPassed == a_recipe.gameDaysPassed &&
+				           s.recipe.gem == a_recipe.gem;
 				})) {
 				Notify(std::format("{}: {}", a_recipe.name, Lang::T("already answers your call.")));
 				return;
@@ -829,6 +835,16 @@ namespace SoulCollector
 		EraseGone();
 	}
 
+	void Summons::DismissHall()
+	{
+		for (auto& s : slots_) {
+			if (s.kind == SummonKind::kHall) {
+				Remove(s);
+			}
+		}
+		EraseGone();
+	}
+
 	void Summons::ClearMemories()
 	{
 		for (auto& s : slots_) {
@@ -981,6 +997,13 @@ namespace SoulCollector
 				}
 				continue;
 			}
+			if (s.doomed > 0.0f && (s.doomed += a_delta) >= 1.0f) {
+				// Something keeps it from dying (another mod's protection): the blow was deadly all the same.
+				logger::info("'{}' took a deadly blow but does not die; it leaves", s.recipe.name);
+				Shatter(s, "fell", "is destroyed. Its soul is gone.");
+				Remove(s);
+				continue;
+			}
 			if (s.kind == SummonKind::kAlly) {
 				s.health = actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
 				if (!Upkeep(actor, s, a_delta)) {
@@ -1107,23 +1130,19 @@ namespace SoulCollector
 		}
 	}
 
-	void Summons::OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version)
+	void Summons::OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length)
 	{
 		pending_.clear();
 		pendingIDs_.clear();
 		if (a_version < 2 || a_version > kRecordVersion) {
 			return;
 		}
-		std::uint32_t size = 0;
-		if (!a_intfc->ReadRecordData(size)) {
-			return;
-		}
-		std::string text(size, '\0');
-		if (a_intfc->ReadRecordData(text.data(), size) != size) {
+		const auto record = ReadRecord(a_intfc, a_length, "summons");
+		if (!record) {
 			return;
 		}
 		try {
-			for (const auto& item : nlohmann::json::parse(text)) {
+			for (const auto& item : *record) {
 				RE::FormID id = 0;
 				if (a_version < 4 && !a_intfc->ResolveFormID(item.at("id").get<RE::FormID>(), id)) {
 					id = 0;

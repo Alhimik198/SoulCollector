@@ -194,6 +194,41 @@ namespace SoulCollector
 		return dh ? dh->LookupForm(localID, plugin) : nullptr;
 	}
 
+	bool SoulRecipe::OwnSpell(const RE::SpellItem* a_spell, std::initializer_list<const RE::TESForm*> a_records)
+	{
+		if (!a_spell) {
+			return false;
+		}
+		if (a_spell->GetSpellType() == RE::MagicSystem::SpellType::kSpell && a_spell->GetAssociatedSkill() != RE::ActorValue::kNone &&
+			a_spell->CalculateMagickaCost(nullptr) > 0.0f) {
+			return true;
+		}
+		// Anything else is the NPC's own when it comes from a plugin that made or changed the NPC, or from a master of one.
+		const auto* origin = a_spell->GetFile(0);
+		if (!origin) {
+			return false;
+		}
+		for (const auto* record : a_records) {
+			if (!record || !record->sourceFiles.array) {
+				continue;
+			}
+			for (const auto* file : *record->sourceFiles.array) {
+				if (!file) {
+					continue;
+				}
+				if (file == origin) {
+					return true;
+				}
+				for (std::uint32_t i = 0; file->masterPtrs && i < file->masterCount; ++i) {
+					if (file->masterPtrs[i] == origin) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
 	std::optional<SoulRecipe> SoulRecipe::Capture(RE::Actor* a_target)
 	{
 		if (!a_target) {
@@ -257,18 +292,18 @@ namespace SoulCollector
 		if (liveBase) {
 			if (const auto* list = liveBase->actorEffects; list && list->spells) {
 				for (std::uint32_t i = 0; i < list->numSpells; ++i) {
-					PushKey(r.spells, list->spells[i]);
+					if (OwnSpell(list->spells[i], { base, r.faceNPC.Resolve() })) {
+						PushKey(r.spells, list->spells[i]);
+					}
 				}
 			}
 			for (std::uint32_t i = 0; liveBase->perks && i < liveBase->perkCount; ++i) {
 				PushKey(r.perks, liveBase->perks[i].perk);
 			}
 		}
-		// Spells added at runtime: keep real spells and powers. Abilities are skipped, mods such as
-		// visual-effect or blood frameworks put theirs on every actor and will do so on the copy too.
+		// Spells added while playing: only real ones, with a school and a price. Whatever else mods add is their own business.
 		for (auto* spell : a_target->GetActorRuntimeData().addedSpells) {
-			if (spell && spell->GetSpellType() != RE::MagicSystem::SpellType::kAbility &&
-				spell->GetCastingType() != RE::MagicSystem::CastingType::kConstantEffect) {
+			if (spell && OwnSpell(spell, {})) {
 				PushKey(r.spells, spell);
 			}
 		}

@@ -31,6 +31,7 @@ namespace SoulCollector::UI
 			std::atomic<CaptureTarget> capture{ CaptureTarget::kNone };
 			std::array<bool, 256>      heldAtCaptureStart{};
 			std::string                status;
+			bool                       emptyHall{ false };  // the first of two clicks was made
 		};
 
 		ViewState& State()
@@ -105,6 +106,12 @@ namespace SoulCollector::UI
 		void PollCapture(ViewState& a_s)
 		{
 			if (a_s.capture.load() == CaptureTarget::kNone) {
+				return;
+			}
+			DWORD process = 0;
+			::GetWindowThreadProcessId(::GetForegroundWindow(), &process);
+			if (process != ::GetCurrentProcessId()) {
+				a_s.heldAtCaptureStart.fill(true);  // typed into another program; count keys again once they were released here
 				return;
 			}
 			for (int vk = 8; vk < 256; ++vk) {
@@ -485,7 +492,7 @@ namespace SoulCollector::UI
 			}
 		}
 
-		void DrawHallTab(Ui& a_ui)
+		void DrawHallTab(Ui& a_ui, ViewState& a_s)
 		{
 			const auto  list = Summons::Get().Published();
 			const auto& cfg = Config::Get();
@@ -495,9 +502,26 @@ namespace SoulCollector::UI
 			a_ui.TextTone(Tone::kAccent, std::format("{}: {} / {}", T("Hall of Souls"), halls, cfg.maxHall).c_str());
 			a_ui.Spacing();
 			if (halls == 0) {
+				a_s.emptyHall = false;
 				a_ui.Hint(T("The hall is empty."));
 				return;
 			}
+			if (!a_s.emptyHall) {
+				a_s.emptyHall = a_ui.SmallButton(std::format("{}###emptyHall", T("Empty the hall")).c_str());
+				a_ui.Tooltip(T("Sends away everyone in the Hall of Souls, wherever they stand. Their bestiary pages stay."));
+			} else {
+				a_ui.TextTone(Tone::kBad, T("Send away everyone in the hall?"));
+				a_ui.SameLine();
+				if (a_ui.SmallButton(std::format("{}###emptyHallYes", T("Yes, everyone")).c_str())) {
+					a_s.emptyHall = false;
+					Queue([]() { Summons::Get().DismissHall(); });
+				}
+				a_ui.SameLine();
+				if (a_ui.SmallButton(std::format("{}###emptyHallNo", T("Cancel")).c_str())) {
+					a_s.emptyHall = false;
+				}
+			}
+			a_ui.Spacing();
 			int i = 0;
 			for (const auto& s : list) {
 				if (s.kind != SummonKind::kHall) {
@@ -700,7 +724,7 @@ namespace SoulCollector::UI
 			const auto halls = std::ranges::count_if(Summons::Get().Published(), [](const SummonInfo& x) { return x.kind == SummonKind::kHall; });
 			if (a_ui.BeginTabItem(std::format("{} ({})###tab-hall", T("Hall of Souls"), halls).c_str())) {
 				g_tab = "hall";
-				DrawHallTab(a_ui);
+				DrawHallTab(a_ui, s);
 				a_ui.EndTabItem();
 			}
 			if (a_ui.BeginTabItem(std::format("{}###tab-arrange", T("Arrange")).c_str())) {

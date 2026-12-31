@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "UI/Ui.h"
 #include "Lang.h"
+#include "UI/WindowScript.h"
 
 #define GetModuleHandle GetModuleHandleW  // the framework header passes a wide string
 #pragma warning(push, 0)
@@ -149,7 +150,8 @@ namespace SoulCollector::UI::MenuFrameworkHost
 
 		void __stdcall RenderSection()
 		{
-			DrawBestiary(TheUi());
+			DrawBestiary(WindowScript::Begin(TheUi()));
+			WindowScript::End();
 		}
 
 		void __stdcall RenderWindow()
@@ -157,7 +159,8 @@ namespace SoulCollector::UI::MenuFrameworkHost
 			ImGui::SetNextWindowSize(ImVec2(960.0f, 600.0f), ImGuiCond_FirstUseEver);
 			bool open = true;
 			if (ImGui::Begin(std::format("{}  —  {}###SoulCollectorBestiary", Lang::T("Soul Bestiary"), HeaderStatus()).c_str(), &open, 0)) {
-				DrawBestiary(TheUi());
+				DrawBestiary(WindowScript::Begin(TheUi()));
+				WindowScript::End();
 			}
 			ImGui::End();
 			if (!open && g_window) {

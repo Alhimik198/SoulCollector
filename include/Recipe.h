@@ -28,6 +28,7 @@ namespace SoulCollector
 	{
 		// identity and appearance
 		std::string   name;
+		std::string   gem;       // name of the gem it is bound to, "" in the bestiary
 		FormKey       base;      // persistent NPC record (template root for leveled actors)
 		FormKey       faceNPC;   // NPC whose face is used (differs for generated leveled NPCs)
 		FormKey       race;
@@ -61,6 +62,10 @@ namespace SoulCollector
 		std::string   location;
 		float         gameDaysPassed{ 0.0f };
 		std::uint16_t playerLevel{ 1 };
+
+		// Is this spell the NPC's own? Mods hand out service abilities (visual effects, body physics...) to everybody while the
+		// game starts, straight into the NPC records; they do not belong to the soul.
+		static bool OwnSpell(const RE::SpellItem* a_spell, std::initializer_list<const RE::TESForm*> a_records);
 
 		static std::optional<SoulRecipe> Capture(RE::Actor* a_target);
 		[[nodiscard]] nlohmann::json     ToJson() const;

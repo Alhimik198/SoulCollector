@@ -14,7 +14,7 @@ namespace SoulCollector
 		static constexpr std::uint32_t kRecordVersion = 2;
 
 		static SoulStore& Get();
-		static void       InstallHooks();  // items with different custom names no longer stack
+		static void       InstallHooks();  // gems of different souls no longer stack
 
 		void OnSoulTrapped(SoulRecipe a_recipe);    // event thread: defers binding to the main thread
 		void OnPlayerGemsChanged(bool a_consumed);  // a soul gem left or entered the player's inventory
@@ -28,6 +28,7 @@ namespace SoulCollector
 		void OnGameLoaded();  // after the save is fully loaded: remember which bound gems the player holds
 
 		[[nodiscard]] std::optional<SoulRecipe> Find(const std::string& a_gemName) const;
+		[[nodiscard]] bool IsBound(const char* a_name) const;  // any thread: is it the name of one of our gems?
 		[[nodiscard]] std::optional<SoulRecipe> FindThrown(RE::TESObjectREFR* a_gem) const;  // a gem lying in the world
 		[[nodiscard]] std::optional<SoulRecipe> LastInInventory() const;  // newest bound gem the player holds
 		[[nodiscard]] std::size_t       Count() const;
@@ -44,6 +45,7 @@ namespace SoulCollector
 		bool NameGem(RE::InventoryEntryData* a_entry, RE::ExtraDataList* a_list, const SoulRecipe& a_recipe, std::string& a_outName);
 		static void DumpGems();
 		void SplitMergedGems();  // main thread: takes apart stacks of named gems the game merged
+		void Trim();  // under the lock: keeps the number of recipes in bounds
 		std::string UniqueName(const std::string& a_wanted) const;
 		std::set<std::string> PlayerGemNames() const;
 

@@ -40,7 +40,9 @@ namespace SoulCollector
 	{
 		void WriteValue(const std::wstring& a_file, const wchar_t* a_sec, const wchar_t* a_key, const std::string& a_value)
 		{
-			const std::wstring w(a_value.begin(), a_value.end());
+			const int    len = MultiByteToWideChar(CP_UTF8, 0, a_value.c_str(), -1, nullptr, 0);
+			std::wstring w(static_cast<std::size_t>(std::max(len, 1)), L'\0');
+			MultiByteToWideChar(CP_UTF8, 0, a_value.c_str(), -1, w.data(), len);
 			WritePrivateProfileStringW(a_sec, a_key, w.c_str(), a_file.c_str());
 		}
 	}

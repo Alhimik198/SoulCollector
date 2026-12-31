@@ -94,6 +94,7 @@ namespace SoulCollector
 		void Pin(RE::FormID a_id);                       // exhibit -> Hall of Souls, stays where it stands
 		void ToggleInSight();                            // the summon under the crosshair: its main two behaviors
 		void Dismiss(RE::FormID a_id);
+		void DismissHall();  // everyone pinned, wherever they are
 		void DismissAll();                               // everything except the Hall of Souls
 		void ClearMemories();                            // before saving
 
@@ -106,7 +107,7 @@ namespace SoulCollector
 		[[nodiscard]] std::vector<SummonInfo> Published() const;  // any thread: copy refreshed every tick
 
 		void OnSave(SKSE::SerializationInterface* a_intfc);
-		void OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version);
+		void OnLoad(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length);
 		void OnGameLoaded();  // brings back the summons kept in the co-save
 		void OnPreLoad();     // another save is about to load: take the actors out of the world first
 		void OnRevert();
@@ -144,6 +145,7 @@ namespace SoulCollector
 			bool                settle{ false };     // let it sink to the floor before it is pinned
 			RE::FormID          package{ 0 };
 			float               deadFor{ 0.0f };
+			float               doomed{ 0.0f };      // since the soul link dealt it a deadly blow
 			float               health{ -1.0f };     // ally: carried over sleep and saves, -1 = full
 			float               lastHealth{ -1.0f }; // ally: health last frame, for link upkeep
 			bool                shattered{ false };
