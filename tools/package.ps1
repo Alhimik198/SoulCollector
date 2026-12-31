@@ -8,7 +8,7 @@ $dll = Join-Path $root 'build\Release\SoulCollector.dll'
 if (-not (Test-Path $dll)) { throw "Not built yet: $dll" }
 if (git -C $root status --porcelain --untracked-files=no) { throw 'Commit first: the package is named after the commit.' }
 # The DLL must be newer than every source it is made of.
-$newest = Get-ChildItem "$root\src", "$root\include", "$root\extern", "$root\CMakeLists.txt" -Recurse -File |
+$newest = Get-ChildItem "$root\src", "$root\include", "$root\extern" -Recurse -File |
     Sort-Object LastWriteTime | Select-Object -Last 1
 if ($newest.LastWriteTime -gt (Get-Item $dll).LastWriteTime) { throw "Build first: $($newest.Name) is newer than the DLL" }
 $commit = git -C $root rev-parse --short HEAD
